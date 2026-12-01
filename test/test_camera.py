@@ -1,5 +1,7 @@
-from src.camera.camera import Camera
 import pygame
+
+from src.camera.camera import Camera
+
 
 def test_camera_clamps_to_world():
     cam = Camera(100, 100, 400, 400)

@@ -1,8 +1,8 @@
 import pygame
 import pytest
 
-from src.camera.camera import Camera
 from src import game_scene
+from src.camera.camera import Camera
 from src.game_scene import (
     PLAYER_SPEED,
     SLIME_COUNT,
@@ -18,7 +18,6 @@ from src.game_scene import (
     main_game,
     tile_position,
 )
-from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile
 from src.object_class.character import Character
 from src.object_class.enemy import Enemy
