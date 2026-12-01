@@ -80,7 +80,13 @@ def tile_position(grid, row, col):
     return cx - 16, cy - 24
 
 
-def draw_slash(screen, slash_image, player, now, cam):
+def draw_slash(
+        screen,
+        slash_image,
+        player,
+        now,
+        cam
+):
     weapon = player.equipped_item
     elapsed = now - player.last_attack_time
     if weapon is None or elapsed >= SLASH_MS:
