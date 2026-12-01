@@ -1,5 +1,5 @@
 import math
-import pygame
+
 
 class Camera:
     def __init__(self, screen_w, screen_h, world_w, world_h):

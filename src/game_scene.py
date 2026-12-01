@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pygame
 
-from camera.camera import Camera
+from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
 from src.map_gen import VoronoiMapGenerator
