@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pygame
 
+from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
 from src.map_gen import VoronoiMapGenerator
@@ -44,8 +45,8 @@ TILE_SCALE = 3
 
 # Stage size in tiles. There is no camera yet, so the whole stage must fit on screen:
 # at TILE_SCALE 3 a 1280x720 window holds rows + cols <= 26 (12x12 is 1152x624 px).
-STAGE_ROWS = 12
-STAGE_COLS = 12
+STAGE_ROWS = 32
+STAGE_COLS = 32
 
 TILESET = TileSet(
     {
@@ -79,20 +80,27 @@ def tile_position(grid, row, col):
     return cx - 16, cy - 24
 
 
-def draw_slash(screen, slash_image, player, now):
+def draw_slash(
+        screen,
+        slash_image,
+        player,
+        now,
+        cam
+):
     weapon = player.equipped_item
     elapsed = now - player.last_attack_time
     if weapon is None or elapsed >= SLASH_MS:
         return
     rect = weapon.attack_rect(player.hurtbox.center, player.facing)
+    rect = rect.move(-cam.ix, -cam.iy)
     img = pygame.transform.scale(slash_image, rect.size)
     img = pygame.transform.rotate(img, SLASH_ANGLES.get(tuple(player.facing), 0))
     img.set_alpha(int(255 * (1 - elapsed / SLASH_MS)))
     screen.blit(img, img.get_rect(center=rect.center))
 
 
-def draw_health_bar(screen, entity):
-    box = entity.hurtbox
+def draw_health_bar(screen, entity, cam):
+    box = entity.hurtbox.move(-cam.x, -cam.y)
     bar_rect = pygame.Rect(box.x, box.y - 8, box.width, 5)
     fill = bar_rect.copy()
     fill.width = int(bar_rect.width * entity.health / entity.max_health)
@@ -166,6 +174,10 @@ class GameScene(BaseScene):
         self.paused_ms = 0
         self.now = 0
 
+        # Create Camera and pass screen size and actual pixel size of the screen
+        self.camera = Camera(*screen_size, self.grid.map_w, self.grid.map_h)
+        self.camera.follow(self.player.hurtbox)
+
     @property
     def frozen(self):
         """True while an overlay menu is open and the world should not advance."""
@@ -186,6 +198,8 @@ class GameScene(BaseScene):
             return self._handle_pause_event(event)
         elif _is_key(event, pygame.K_i):
             self.inventory_open = not self.inventory_open
+        elif event.type == pygame.MOUSEWHEEL and not self.frozen:
+            self.camera.change_zoom(1.1 ** event.y)
         elif self.inventory_open:
             self.inventory_ui.handle_event(event, self.screen.get_size())
         return None
@@ -194,22 +208,39 @@ class GameScene(BaseScene):
         if not self.frozen:
             self._handle_movement()
             self._update_world()
+            self.camera.follow(self.player.hurtbox) # make a rect the center of screen
 
     def draw(self):
-        screen = self.screen
-        screen.blit(self.background, (0, 0))
-        self._draw_characters()
+        cam = self.camera
+
+        # Create a temporary surface representing the camera's view of the world.
+        # Its dimensions are based on the visible world area, not the screen size.
+        view = pygame.Surface(cam.view_size())
+        view.fill(BACKGROUND_COLOR)
+
+        # background: negative offset also handles zoomed-out views bigger than the map
+        view.blit(self.background, (-cam.ix, -cam.iy))
+
+        self._draw_characters(view, cam)
         for enemy in self.enemies:
             if enemy.is_alive():
-                draw_health_bar(screen, enemy)
-        draw_slash(screen, self.slash_image, self.player, self.now)
+                draw_health_bar(view, enemy, cam)
+        draw_slash(view, self.slash_image, self.player, self.now, cam)
 
+        w, h = cam.view_size()
+
+        # Scale the entire camera surface according  to the current zoom level.
+        # zoom larger than 1, makes world bigger
+        # zoom less than 1, shrinks world
+        scaled = pygame.transform.scale(view, (round(w * cam.zoom), round(h * cam.zoom)))
+        self.screen.blit(scaled, (0, 0))
+
+        # screen-space overlays: not zoomed
         if self.inventory_open:
-            self.inventory_ui.draw(screen)
+            self.inventory_ui.draw(self.screen)
         if self.pause_open:
-            self.pause_menu.draw(screen)
-        if DEBUG_OVERLAY:
-            self._draw_debug_overlay()
+            self.pause_menu.draw(self.screen)
+
 
     # ---------- event helpers
     def _handle_escape(self):
@@ -251,22 +282,42 @@ class GameScene(BaseScene):
         self.enemies = [e for e in self.enemies if not e.removable]
 
     # ---------- draw helpers
-    def _draw_characters(self):
-        """Draw the player and enemies, sorted by feet position so lower is in front."""
-        screen, player = self.screen, self.player
+    def _draw_characters(self, surface, cam):
+        """contain and draw all the different drawable characters."""
+        # camera offset, also negative so that it moves opposite to player
+        off = (-cam.ix, -cam.iy)
+
+        # maybe change this in the future with more directional additions
         sprite = (
             self.player_image
             if self.facing_right
             else pygame.transform.flip(self.player_image, True, False)
         )
-        # Each entry is (feet_y, draw_function, *arguments).
+
+        # list of things that need to be drawn
+        #
+        # Ech tuple contains
+        # 1. The character's bottom y-coordinate (used for draing order).
+        # 2. The drawing function to call
+        # 3. The arguments needed by the drawing function
         drawables = [
-            (player.movement_hitbox.bottom, screen.blit, sprite, (player.x, player.y))
+            (
+                self.player.movement_hitbox.bottom,
+                surface.blit,
+                sprite,
+                (self.player.x + off[0], self.player.y + off[1])
+            )
         ]
-        drawables += [(e.movement_hitbox.bottom, e.draw, screen) for e in self.enemies]
+
+        # adds every enemy to drawable list
+        drawables += [
+            (e.movement_hitbox.bottom, e.draw, surface, off)
+            for e in self.enemies
+        ]
+
+        # sort all characters by their bottom y-coordinates
         for _, draw, *args in sorted(drawables, key=lambda d: d[0]):
             draw(*args)
-        pygame.draw.rect(screen, (255, 0, 0), player.movement_hitbox, width=2)
 
     def _draw_debug_overlay(self):
         for enemy in self.enemies:

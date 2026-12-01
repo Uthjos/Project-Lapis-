@@ -20,10 +20,13 @@ class IsoGrid:
         self.rows = len(tile_map)
         self.cols = max(len(r) for r in tile_map)
 
-        map_w = (self.rows + self.cols - 2) * self.step_x + self.tile_w
-        map_h = (self.rows + self.cols - 2) * self.step_y + self.tile_h
-        self.origin_x = (width - map_w) // 2 + (self.rows - 1) * self.step_x
-        self.origin_y = (height - map_h) // 2
+        # World size of the whole map in pixels
+        self.map_w = (self.rows + self.cols - 2) * self.step_x + self.tile_w
+        self.map_h = (self.rows + self.cols - 2) * self.step_y + self.tile_h
+
+        # Tile (0,0) sits so the map's left corner is at world x = 0, top at y = 0
+        self.origin_x = (self.rows - 1) * self.step_x
+        self.origin_y = 0
 
     # ---------- geometry (unchanged) ----------
     def tile_topleft(self, row, col):
@@ -66,7 +69,7 @@ class IsoGrid:
     # ---------- drawing (moved here from main.py) ----------
     def render(self, background_color=(0, 0, 0)):
         """Pre-render the whole map to one surface so each frame is a single blit."""
-        surface = pygame.Surface((self.width, self.height))
+        surface = pygame.Surface((self.map_w, self.map_h)) # will now render the whole map no matter how bit it is
         surface.fill(background_color)
         for row in range(self.rows):
             for col in range(len(self.tile_map[row])):

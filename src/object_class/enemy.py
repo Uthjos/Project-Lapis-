@@ -64,9 +64,9 @@ class Enemy(Entity):
         elif self.hurt_ms > 0:
             self._set_state(EnemyState.HURT, self._now)
 
-    def draw(self, surface):
+    def draw(self, surface, offset=(0, 0)):
         """Fallback so a plain Enemy is visible; subclasses draw their sprites."""
-        pygame.draw.rect(surface, (200, 50, 50), self.hurtbox, width=2)
+        pygame.draw.rect(surface, (200, 50, 50), self.hurtbox.move(*offset), width=2)
 
     # Enemy AI
     def update(self, player, now):

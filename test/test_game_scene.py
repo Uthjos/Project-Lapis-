@@ -2,6 +2,7 @@ import pygame
 import pytest
 
 from src import game_scene
+from src.camera.camera import Camera
 from src.game_scene import (
     PLAYER_SPEED,
     SLIME_COUNT,
@@ -17,7 +18,6 @@ from src.game_scene import (
     main_game,
     tile_position,
 )
-from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile
 from src.object_class.character import Character
 from src.object_class.enemy import Enemy
@@ -38,6 +38,8 @@ class FakeGrid:
 
 SEED = 1234  # fixed stage so GameScene tests are repeatable
 
+def make_camera(w=300, h=300):
+    return Camera(w, h, w, h)
 
 # ---------- map data ----------
 @pytest.mark.parametrize("seed", range(10))
@@ -60,22 +62,6 @@ def test_unseeded_stage_reports_a_seed_that_rebuilds_it():
     stage = generate_stage()
 
     assert generate_stage(stage.seed).tiles == stage.tiles
-
-
-def test_stage_fits_on_screen(screen):
-    TILESET.load(game_scene.load_environment_tile, game_scene.TILE_SCALE)
-    grid = IsoGrid(generate_stage(SEED).tiles, TILESET, *screen.get_size())
-
-    corners = [
-        grid.tile_topleft(0, 0),
-        grid.tile_topleft(0, STAGE_COLS - 1),
-        grid.tile_topleft(STAGE_ROWS - 1, 0),
-        grid.tile_topleft(STAGE_ROWS - 1, STAGE_COLS - 1),
-    ]
-    w, h = screen.get_size()
-    for x, y in corners:
-        assert 0 <= x and x + grid.tile_w <= w
-        assert 0 <= y and y + grid.tile_h <= h
 
 
 def test_tileset_walkability():
@@ -111,7 +97,7 @@ def test_draw_health_bar_shows_remaining_health():
     entity = Entity(50, 50, health=30)
     entity.take_damage(15)  # half health
 
-    draw_health_bar(surface, entity)
+    draw_health_bar(surface, entity, make_camera())
 
     # Bar sits 8px above the hurtbox; left half is filled red, right half is empty.
     assert tuple(surface.get_at((60, 44)))[:3] == (220, 30, 30)
@@ -138,7 +124,7 @@ def test_draw_slash_draws_during_attack_window():
     slash = pygame.Surface((10, 10), pygame.SRCALPHA)
     slash.fill((255, 255, 255, 255))
 
-    draw_slash(surface, slash, make_attacking_player(1000), 1010)
+    draw_slash(surface, slash, make_attacking_player(1000), 1010, make_camera())
 
     assert surface_bytes(surface) != before
 
@@ -149,7 +135,7 @@ def test_draw_slash_does_nothing_after_window():
     slash = pygame.Surface((10, 10), pygame.SRCALPHA)
     slash.fill((255, 255, 255, 255))
 
-    draw_slash(surface, slash, make_attacking_player(1000), 1000 + game_scene.SLASH_MS)
+    draw_slash(surface, slash, make_attacking_player(1000), 1000 + game_scene.SLASH_MS, make_camera())
 
     assert surface_bytes(surface) == before
 
@@ -160,7 +146,7 @@ def test_draw_slash_does_nothing_without_weapon():
     slash = pygame.Surface((10, 10), pygame.SRCALPHA)
     slash.fill((255, 255, 255, 255))
 
-    draw_slash(surface, slash, Character(100, 100), 0)
+    draw_slash(surface, slash, Character(100, 100), 0, make_camera())
 
     assert surface_bytes(surface) == before
 
