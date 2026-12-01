@@ -1,0 +1,629 @@
+@startuml
+title Game Project - Class Diagram
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam linetype ortho
+hide empty members
+
+' =====================================================
+' object_class : entities, items, inventory
+' =====================================================
+package "src.object_class" {
+
+  class Entity {
+    +x : float
+    +y : float
+    +health : int
+    +max_health : int
+    +hurtbox : Rect
+    +movement_hitbox : Rect
+    +collision_map : IsoGrid
+    --
+    +set_collision_map(collision_map)
+    #_sync_hitboxes()
+    #_can_stand(dx, dy) : bool
+    +take_damage(damage)
+    +is_alive() : bool
+  }
+
+  class Character {
+    +direction : SpriteDirection
+    +action : Action
+    +inventory : Inventory
+    +equipped_item : Item
+    +facing : tuple
+    +last_attack_time : float
+    --
+    +move(x, y)
+    +update_state(action, direction)
+    +equip_item(item) : bool
+    +attack(targets, now) : list
+  }
+
+  enum EnemyState {
+    IDLE
+    CHASE
+    WINDUP
+    COOLDOWN
+    HURT
+    DEAD
+  }
+
+  class Enemy {
+    +speed : float
+    +damage : int
+    +aggro_range : int
+    +attack_range : int
+    +windup_ms : int
+    +cooldown_ms : int
+    +hurt_ms : int
+    +death_ms : int
+    +state : EnemyState
+    +state_start : int
+    #_now : int
+    --
+    +removable : bool {readOnly}
+    +take_damage(damage)
+    +draw(surface)
+    +update(player, now)
+    #_set_state(state, now)
+    #_distance_to(other) : float
+    #_step_toward(target)
+  }
+
+  class Slime {
+    {static} FRAME_SIZE : int = 80
+    {static} ANCHOR : tuple
+    {static} SHEETS : dict
+    {static} STATE_ANIMATIONS : dict
+    {static} HOP_AIR_FRAMES : tuple
+    {static} FADE_MS : int
+    {static} animations : dict
+    +anim : AnimationPlayer
+    +facing_right : bool
+    --
+    {static} +load_assets(sprite_dir)
+    #_sync_hitboxes()
+    #_set_state(state, now)
+    #_step_toward(target)
+    +update(player, now)
+    +draw(surface)
+  }
+
+  class Item {
+    +name : str
+    +item_type : str
+    +description : str
+    --
+    +__repr__() : str
+  }
+
+  class Weapon {
+    +damage : int
+    +attack_speed : float
+    +attack_range : int
+    +cooldown_ms : float
+    --
+    +ready(now) : bool
+    +use(now) : bool
+    +attack_rect(origin, facing) : Rect
+  }
+
+  class Inventory {
+    +capacity : int
+    +items : list
+    --
+    +add_item(item) : bool
+    +remove_item(item) : bool
+    +get_items() : list
+    +has_item(item) : bool
+  }
+
+  class WeaponFactory {
+    +weapons : dict
+    --
+    +create_weapon(weapon_id) : Weapon
+  }
+
+  class PotionFactory {
+    +potions : dict
+    --
+    +create_potion(potion_id) : Item
+  }
+
+  class "starting_items" as StartingItems <<module>> {
+    +give_starting_items(player)
+  }
+}
+
+' =====================================================
+' data_file_manage : item editor
+' =====================================================
+package "src.data_file_manage" {
+
+  class ItemEditor {
+    +folder : Path
+    --
+    +load_items(item_type) : dict
+    +save_items(item_type, items)
+    +list_items()
+    +find_item(item_id) : tuple
+    +validate_item(item_type, data)
+    +add_item(item_type, item_id, data)
+    +edit_item(item_id, changes)
+  }
+
+  class "item_types" as ItemTypes <<module>> {
+    +ITEM_TYPES : dict
+  }
+
+  class "weapons.json" as WeaponsJson <<data>>
+  class "potions.json" as PotionsJson <<data>>
+}
+
+' =====================================================
+' iso_math : tiles and grid
+' =====================================================
+package "src.iso_math" {
+
+  enum Tile <<IntEnum>> {
+    VOID
+    GRASS_CLEAN
+    WALL
+    PATH
+    WATER
+    LIGHT_DIRT
+    MED_DIRT
+    DARK_DIRT
+    SMALL_ROCK
+    MEDIUM_ROCK
+    LARGE_ROCK
+  }
+
+  class TileType <<dataclass, frozen>> {
+    +name : str
+    +texture_file : str
+    +walkable : bool
+    +sight_blocking : bool
+  }
+
+  class TileSet {
+    +types : dict
+    +textures : dict
+    +tile_size : tuple
+    --
+    +load(loader, scale, base_id)
+    +is_walkable(tile_id) : bool
+    +texture(tile_id) : Surface
+    +is_sight_blocking(tile_id) : bool
+  }
+
+  class IsoGrid {
+    +tile_map : list
+    +tileset : TileSet
+    +width : int
+    +height : int
+    +tile_w : int
+    +tile_h : int
+    +top_h : int
+    +step_x : int
+    +step_y : int
+    +rows : int
+    +cols : int
+    +origin_x : int
+    +origin_y : int
+    --
+    +tile_topleft(row, col) : tuple
+    +tile_center(row, col) : tuple
+    +tile_diamond(row, col) : list
+    +tile_at(px, py) : Tile
+    +is_walkable(px, py) : bool
+    +render(background_color) : Surface
+  }
+}
+
+' =====================================================
+' map_gen : procedural generation
+' =====================================================
+package "src.map_gen" {
+
+  class StageMap <<dataclass>> {
+    +tiles : list
+    +spawn : tuple
+    +seed : int
+    +sites : list
+    +site_regions : list
+    +walkable_ids : frozenset
+    +void_id : int
+    --
+    +rows : int {readOnly}
+    +cols : int {readOnly}
+    +is_walkable(row, col) : bool
+    +walkable_cells() : list
+    +pick_spawn_tiles(count, rng, min_distance) : list
+    +edge(side, depth) : list
+  }
+
+  class VoronoiMapGenerator {
+    +tile_enum : IntEnum
+    +tileset : TileSet
+    +void_id : int
+    +placeable : dict
+    +walkable_ids : frozenset
+    +bridge_id : int
+    +regions : dict
+    +cell_size : float
+    +relax_iterations : int
+    +warp_strength : float
+    +warp_scale : float
+    --
+    +generate(rows, cols, seed, shape, region_weights,\n previous, enter_from, stitch_depth, spawn) : StageMap
+    -_stage_mask(rows, cols, shape) : Mask
+    -_voronoi_cells(mask, rng) : tuple
+    -_pick_regions(count, region_weights, rng) : list
+    -_paint_tiles(mask, cells, site_regions, rng) : list
+    -_resolve(region) : Region
+    -_region_table(overrides)
+    -_stitch(tiles, mask, previous, side, depth)
+    -_choose_spawn(mask, spawn, enter_from)
+    -_clear(tiles, mask, spawn)
+    -_connect(tiles, mask, spawn)
+    -_cut_off_tiles(tiles, mask, reached) : list
+    -_carve(tiles, path)
+  }
+
+  class StageProgression {
+    +generator : VoronoiMapGenerator
+    +keyframes : dict
+    +run_seed : int
+    +exit_side : str
+    +stitch_depth : int
+    +stages : list
+    --
+    +weights_for(stage) : dict
+    +stage_seed(stage) : int
+    +next_stage(rows, cols, shape) : StageMap
+  }
+
+  class Layer <<dataclass, frozen>> {
+    +min_depth : float
+    +tiles : Mapping
+  }
+
+  class Region <<dataclass, frozen>> {
+    +name : str
+    +layers : tuple
+    +weight : float
+    --
+    +pick(depth, rng) : str
+  }
+
+  class "DEFAULT_REGIONS" as DefaultRegions <<constant>> {
+    meadow
+    dirt_patch
+    pond
+    rock_field
+  }
+
+  class CellMap <<dataclass>> {
+    +owner : list
+    +depth : list
+  }
+
+  class ValueNoise {
+    +scale : float
+    -_seed : int
+    --
+    -_lattice(x, y, channel) : float
+    +sample(row, col, channel) : float
+  }
+
+  class "voronoi (functions)" as VoronoiFuncs <<module>> {
+    +inside_cells(mask) : list
+    +place_sites(mask, count, rng, candidates) : list
+    +relax(sites, mask, iterations) : list
+    +assign_cells(mask, sites, warp, warp_strength) : CellMap
+  }
+
+  abstract class StageShape <<external>> {
+    +mask(rows, cols) : Mask
+  }
+
+  class Rectangle <<external>>
+}
+
+' =====================================================
+' ui
+' =====================================================
+package "src.ui" {
+
+  class InventoryUI {
+    {static} PANEL_WIDTH : int = 440
+    {static} PANEL_HEIGHT : int = 360
+    {static} VISIBLE_ROWS : int = 5
+    +inventory : Inventory
+    +character : Character
+    +selected_index : int
+    +scroll_offset : int
+    +font : Font
+    +small_font : Font
+    +equip_button : Rect
+    +message : str
+    --
+    +handle_event(event, screen_size) : bool
+    +equip_selected() : bool
+    +draw(surface)
+    -_handle_key(event) : bool
+    -_handle_click(pos, screen_size) : bool
+    -_move_selection(step)
+    -_row_at(panel, pos) : int
+    -_draw_items(surface, panel)
+    -_draw_footer(surface, panel)
+    -_visible_rows(items)
+    -_keep_selection_visible()
+  }
+
+  enum PauseAction {
+    CONTINUE
+    QUIT
+  }
+
+  class PauseMenu {
+    {static} PANEL_WIDTH : int = 320
+    {static} PANEL_HEIGHT : int = 240
+    {static} BUTTON_WIDTH : int = 220
+    {static} BUTTON_HEIGHT : int = 48
+    {static} BUTTON_GAP : int = 18
+    {static} BUTTONS : tuple
+    +selected_index : int
+    +title_font : Font
+    +font : Font
+    +small_font : Font
+    --
+    +reset()
+    +handle_event(event, screen_size) : PauseAction
+    +draw(surface)
+    +button_rects(screen_size) : list
+    -_button_at(pos, screen_size) : int
+    -_panel_rect(screen_size) : Rect
+  }
+
+  class "ui_helpers" as UiHelpers <<module>> {
+    +panel_rect(screen_size, panel_width, panel_height) : Rect
+    +draw_label(surface, text, font, color, position, centered)
+    +dim_screen(surface, alpha)
+  }
+}
+
+' =====================================================
+' scenes : scene loop, menu and game
+' =====================================================
+package "src (scenes)" {
+
+  enum Scene <<IntEnum>> {
+    QUIT = -1
+    MENU = 0
+    GAME = 1
+  }
+
+  abstract class BaseScene {
+    {static} FPS : int = 60
+    +screen : Surface
+    +clock : Clock
+    --
+    {abstract} +handle_event(event) : Scene
+    {abstract} +update(dt) : Scene
+    {abstract} +draw()
+    +begin_frame(dt)
+    +run() : Scene
+  }
+
+  class MainMenuScene {
+    {static} FPS : int = 30
+    +title : Surface
+    +title_rect : Rect
+    +subtitle : Surface
+    +subtitle_rect : Rect
+    +fade_start : int
+    --
+    +handle_event(event) : Scene
+    +update(dt)
+    +draw()
+  }
+
+  class GameScene {
+    {static} FPS : int = 60
+    +stage : StageMap
+    +grid : IsoGrid
+    +background : Surface
+    +player_image : Surface
+    +slash_image : Surface
+    +player : Character
+    +enemies : list
+    +inventory_ui : InventoryUI
+    +pause_menu : PauseMenu
+    +inventory_open : bool
+    +pause_open : bool
+    +facing_right : bool
+    +paused_ms : int
+    +now : int
+    --
+    +frozen : bool {readOnly}
+    +begin_frame(dt)
+    +handle_event(event) : Scene
+    +update(dt)
+    +draw()
+    -_handle_escape()
+    -_handle_pause_event(event) : Scene
+    -_handle_movement()
+    -_update_world()
+    -_draw_characters()
+    -_draw_debug_overlay()
+  }
+
+  class "game_scene (functions / constants)" as GameSceneFuncs <<module>> {
+    {static} TILESET : TileSet
+    {static} MAP_GENERATOR : VoronoiMapGenerator
+    {static} MOVE_KEYS : list
+    {static} PLAYER_SPEED, TILE_SCALE,\nSTAGE_ROWS, STAGE_COLS, SLIME_COUNT
+    --
+    +generate_stage(seed) : StageMap
+    +tile_position(grid, row, col) : tuple
+    +generate_enemies(grid, spawn_tiles) : list
+    +draw_slash(screen, slash_image, player, now)
+    +draw_health_bar(screen, entity)
+    +load_sprite(filename) : Surface
+    +load_environment_tile(filename) : Surface
+    +main_game(screen) : Scene
+  }
+
+  class "main_menu_scene (functions)" as MainMenuFuncs <<module>> {
+    +main_menu(screen) : Scene
+  }
+
+  class "main" as MainModule <<module>> {
+    {static} SCENES : dict
+    --
+    +main()
+  }
+
+  class "settings" as Settings <<module>> {
+    {static} SCREEN_WIDTH : int = 1280
+    {static} SCREEN_HEIGHT : int = 720
+  }
+}
+
+' =====================================================
+' animation (external, not provided)
+' =====================================================
+package "src.animation" <<external>> {
+  class Animation
+  class AnimationPlayer
+  enum Action
+  enum SpriteDirection
+}
+
+' =====================================================
+' utility
+' =====================================================
+enum DirectoryPath {
+  ROOT
+  DATA
+  SPRITE
+  WEAPON
+  ANIMATION
+  STAGE
+  ASSET_TEST_DIR
+  --
+  {static} -_make_dir(dirpath)
+  {static} +get_dir(dirpath) : Path
+}
+
+' =====================================================
+' RELATIONSHIPS
+' =====================================================
+
+' --- inheritance
+Entity <|-- Character
+Entity <|-- Enemy
+Enemy <|-- Slime
+Item <|-- Weapon
+Rectangle --|> StageShape
+
+' --- composition / aggregation
+Character *-- Inventory : owns
+Inventory o-- "0..*" Item : holds
+Character o-- "0..1" Item : equipped_item
+Enemy --> EnemyState : state
+Slime *-- AnimationPlayer
+Slime ..> Animation : loads
+Character --> Action
+Character --> SpriteDirection
+
+' --- collision
+Entity --> "0..1" IsoGrid : collision_map
+
+' --- combat
+Character ..> Weapon : attack() uses
+Character ..> Enemy : damages
+Enemy ..> Character : damages (player)
+
+' --- items & factories
+WeaponFactory ..> Weapon : creates
+PotionFactory ..> Item : creates (consumable)
+StartingItems ..> WeaponFactory
+StartingItems ..> PotionFactory
+StartingItems ..> Character : fills inventory
+WeaponFactory ..> WeaponsJson : reads
+PotionFactory ..> PotionsJson : reads
+
+' --- item editor
+ItemEditor ..> ItemTypes : uses ITEM_TYPES
+ItemEditor ..> WeaponsJson : reads/writes
+ItemEditor ..> PotionsJson : reads/writes
+
+' --- tiles & grid
+TileSet *-- "0..*" TileType : types
+TileSet ..> Tile : keyed by
+IsoGrid o-- TileSet
+IsoGrid ..> Tile : returns VOID
+
+' --- map generation
+VoronoiMapGenerator ..> StageMap : creates
+VoronoiMapGenerator o-- TileSet
+VoronoiMapGenerator o-- "1..*" Region : regions
+VoronoiMapGenerator ..> StageShape : mask
+VoronoiMapGenerator ..> Rectangle : default shape
+VoronoiMapGenerator ..> VoronoiFuncs : uses
+VoronoiMapGenerator ..> CellMap
+VoronoiMapGenerator ..> ValueNoise
+VoronoiMapGenerator ..> DefaultRegions
+StageProgression o-- VoronoiMapGenerator
+StageProgression o-- "0..*" StageMap : stages
+StageProgression ..> StageShape
+Region *-- "1..*" Layer : layers
+DefaultRegions ..> Region
+VoronoiFuncs ..> CellMap : creates
+VoronoiFuncs ..> ValueNoise
+StageMap ..> StageMap : previous (stitch)
+
+' --- UI
+InventoryUI o-- Inventory
+InventoryUI o-- Character
+InventoryUI ..> UiHelpers
+PauseMenu ..> UiHelpers
+PauseMenu ..> PauseAction : returns
+PauseMenu --> "0..*" PauseAction : BUTTONS
+
+' --- scenes
+BaseScene <|-- MainMenuScene
+BaseScene <|-- GameScene
+BaseScene ..> Scene : returns next
+MainMenuScene ..> Scene : returns GAME
+MainMenuScene ..> Settings
+GameScene ..> Scene : returns QUIT
+
+GameScene *-- StageMap : stage
+GameScene *-- IsoGrid : grid
+GameScene *-- Character : player
+GameScene *-- "0..*" Slime : enemies
+GameScene *-- InventoryUI
+GameScene *-- PauseMenu
+GameScene ..> PauseAction
+GameScene ..> StartingItems : give_starting_items()
+GameScene ..> GameSceneFuncs : uses
+GameSceneFuncs o-- TileSet : TILESET
+GameSceneFuncs o-- VoronoiMapGenerator : MAP_GENERATOR
+GameSceneFuncs ..> Slime : creates
+GameSceneFuncs ..> IsoGrid
+GameSceneFuncs ..> StageMap : generate_stage()
+GameScene ..> Entity : draw_health_bar()
+
+MainMenuFuncs ..> MainMenuScene : creates
+GameSceneFuncs ..> GameScene : main_game() creates
+MainModule o-- Scene
+MainModule ..> MainMenuFuncs : SCENES[MENU]
+MainModule ..> GameSceneFuncs : SCENES[GAME]
+MainModule ..> Settings
+
+@enduml
