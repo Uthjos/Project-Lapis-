@@ -112,7 +112,7 @@ class Slime(Enemy):
             self.anim.play(self.animations["idle"])
 
     # ---------- drawing
-    def draw(self, surface):
+    def draw(self, surface, offset=(0, 0)):
         img = self.anim.image
         ax, ay = self.ANCHOR
         if self.facing_right != self.SPRITE_FACES_RIGHT:
@@ -122,5 +122,9 @@ class Slime(Enemy):
             faded = (self._now - self.state_start) - self.animations["death"].total_ms
             img = img.copy()
             img.set_alpha(max(0, int(255 * (1 - faded / self.FADE_MS))))
+
+        # add offset created from camera
+        ox, oy = offset
+
         # Entity x, y is the top-left of its 32x32 body, so the feet are at (x + 16, y + 32).
-        surface.blit(img, (round(self.x + 16 - ax), round(self.y + 32 - ay)))
+        surface.blit(img, (round(self.x + 16 - ax + ox), round(self.y + 32 - ay + oy)))
