@@ -1,4 +1,4 @@
-from pygame import Rect, rwobject
+from pygame import Rect
 
 FOOT_RADIUS = 0.3   # half-sized of the feet footprint, in tiles
 

@@ -1,5 +1,6 @@
-import pygame
 import math
+
+import pygame
 
 from src.iso_math.tile_set import Tile
 

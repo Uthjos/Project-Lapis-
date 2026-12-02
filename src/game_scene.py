@@ -8,13 +8,13 @@ from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
 from src.map_gen import VoronoiMapGenerator
 from src.object_class.character import Character
+from src.object_class.entity import FOOT_RADIUS
 from src.object_class.slime import Slime
 from src.object_class.starting_items import give_starting_items
 from src.pause_menu import PauseAction, PauseMenu
 from src.scene_base import BaseScene
 from src.scenes import Scene
 from src.ui.inventory_ui import InventoryUI
-from src.object_class.entity import FOOT_RADIUS
 
 PLAYER_SPEED = 3
 ATTACK_DURATION = 2000
@@ -420,7 +420,6 @@ class GameScene(BaseScene):
         so Tile() converts the integer into its corresponding enum.
         """
         try:
-            #
             return Tile(self.grid.tile_at_grid(row, col)).name
         except ValueError:
             return "UNKNOWN"
