@@ -119,15 +119,13 @@ class Enemy(Entity):
 
     # ---------- movement ----------
     def _step_toward(self, target):
+        if self.collision_map is None:
+            return
         ex, ey = self.hurtbox.center
         tx, ty = target.hurtbox.center
         dx, dy = tx - ex, ty - ey
         length = math.hypot(dx, dy) or 1
-        dx, dy = dx / length * self.speed, dy / length * self.speed
-
-        # One axis at a time so enemies slide along walls/water like the player does.
-        if dx and self._can_stand(dx, 0):
-            self.x += dx
-        if dy and self._can_stand(0, dy):
-            self.y += dy
-        self._sync_hitboxes()
+        drow, dcol = self.collision_map.screen_to_grid_delta(
+            dx / length * self.speed, dy / length * self.speed
+        )
+        self.move_grid(drow, dcol)
