@@ -297,12 +297,6 @@ def press(monkeypatch, *keys):
     monkeypatch.setattr(pygame.key, "get_pressed", lambda: Pressed(*keys))
 
 
-@pytest.fixture
-def scene(screen):
-    game = GameScene(screen, seed=SEED)
-    return game
-
-
 def test_game_scene_is_a_base_scene(scene):
     assert isinstance(scene, BaseScene)
     assert scene.FPS == game_scene.FPS
