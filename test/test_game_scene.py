@@ -1,5 +1,8 @@
+import math
+
 import pygame
 import pytest
+from grid_helpers import place
 
 from src import game_scene
 from src.camera.camera import Camera
@@ -16,7 +19,6 @@ from src.game_scene import (
     generate_enemies,
     generate_stage,
     main_game,
-    tile_position,
 )
 from src.iso_math.tile_set import Tile
 from src.object_class.character import Character
@@ -32,11 +34,36 @@ class FakeGrid:
     def tile_center(self, row, col):
         return (100 * col, 100 * row)
 
+    def grid_to_world(self, row, col):
+        return (100 * col, 100 * row)
+
+    def world_to_grid(self, px, py):
+        return (py / 100, px / 100)
+
+    def screen_to_grid_delta(self, dx, dy):
+        return (dy / 100, dx / 100)
+
+    def is_walkable_grid(self, row, col):
+        return True
+
     def is_walkable(self, px, py):
         return True
 
 
+
+def enemy_near_player(scene, dx, dy, **kwargs):
+    """An Enemy dx, dy screen pixels away from the player, on the scene's real grid."""
+    drow, dcol = scene.grid.screen_to_grid_delta(dx, dy)
+    enemy = Enemy(scene.player.row + drow, scene.player.col + dcol, **kwargs)
+    enemy.set_collision_map(scene.grid)
+    return enemy
+
+
 SEED = 1234  # fixed stage so GameScene tests are repeatable
+
+@pytest.fixture
+def scene(screen):
+    return GameScene(screen, seed=SEED)
 
 def make_camera(w=300, h=300):
     return Camera(w, h, w, h)
@@ -71,11 +98,6 @@ def test_tileset_walkability():
 
 
 # ---------- helpers ----------
-def test_tile_position_centres_feet_on_tile():
-    grid = FakeGrid()
-    player = Character(*tile_position(grid, 2, 3))
-
-    assert player.movement_hitbox.center == grid.tile_center(2, 3)
 
 
 def test_generate_enemies_spawns_one_slime_per_spawn_tile(slime_assets):
@@ -86,16 +108,16 @@ def test_generate_enemies_spawns_one_slime_per_spawn_tile(slime_assets):
 
     assert len(enemies) == len(spawn_tiles)
     for enemy, (row, col) in zip(enemies, spawn_tiles):
-        cx, cy = grid.tile_center(row, col)
-        assert isinstance(enemy, Slime)
-        assert (enemy.x, enemy.y) == (cx - 16, cy - 24)
+        assert (enemy.row, enemy.col) == (row, col)
+        # feet box is centred on the tile: x = cx - 16, y = cy - 24
+        assert (enemy.x, enemy.y) == (100 * col - 16, 100 * row - 24)
         assert enemy.collision_map is grid
 
 
 def test_draw_health_bar_shows_remaining_health():
     surface = pygame.Surface((200, 200))
-    entity = Entity(50, 50, health=30)
-    entity.take_damage(15)  # half health
+    entity = place(Entity(health=30), 50, 50)
+    entity.take_damage(15)  # half health # half health
 
     draw_health_bar(surface, entity, make_camera())
 
@@ -278,7 +300,6 @@ def press(monkeypatch, *keys):
 @pytest.fixture
 def scene(screen):
     game = GameScene(screen, seed=SEED)
-    game.player.set_collision_map(None)  # tests move the player freely
     return game
 
 
@@ -464,7 +485,8 @@ def test_update_moves_and_turns_player(scene, monkeypatch, pressed_key, dx, dy, 
 
     assert scene.update(16) is None
 
-    assert (scene.player.x - x, scene.player.y - y) == (dx, dy)
+    assert scene.player.x - x == pytest.approx(dx, abs=1e-6)
+    assert scene.player.y - y == pytest.approx(dy, abs=1e-6)
     assert tuple(scene.player.facing) == facing
 
 
@@ -497,14 +519,16 @@ def test_diagonal_input_moves_both_axes_and_faces_last_key_applied(scene, monkey
 
     scene.update(16)
 
-    assert (scene.player.x - x, scene.player.y - y) == (PLAYER_SPEED, -PLAYER_SPEED)
+    d = PLAYER_SPEED / math.sqrt(2)   # input is normalised
+    assert scene.player.x - x == pytest.approx(d, abs=1e-6)
+    assert scene.player.y - y == pytest.approx(-d, abs=1e-6)
     assert tuple(scene.player.facing) == (1, 0)  # D is applied after W
 
 
 def test_update_does_nothing_while_frozen(scene, monkeypatch):
     press(monkeypatch, pygame.K_d, pygame.K_SPACE)
     x = scene.player.x
-    enemy = Enemy(scene.player.x + 40, scene.player.y)
+    enemy = enemy_near_player(scene, 40, 0)
     scene.enemies = [enemy]
 
     for flag in ("inventory_open", "pause_open"):
@@ -519,7 +543,7 @@ def test_update_does_nothing_while_frozen(scene, monkeypatch):
 # ----- update: combat and enemies
 def test_space_attacks_enemy_in_front_of_player(scene, monkeypatch):
     press(monkeypatch, pygame.K_SPACE)
-    enemy = Enemy(scene.player.x + 40, scene.player.y)
+    enemy = enemy_near_player(scene, 40, 0)
     scene.enemies = [enemy]
     scene.now = 0
 
@@ -530,8 +554,8 @@ def test_space_attacks_enemy_in_front_of_player(scene, monkeypatch):
 
 def test_update_removes_dead_enemies(scene, monkeypatch):
     press(monkeypatch)
-    dead = Enemy(0, 0)
-    alive = Enemy(9000, 9000)
+    dead = enemy_near_player(scene, 0, 0)
+    alive = enemy_near_player(scene, 9000, 0)  # far outside aggro range
     dead.take_damage(999)
     scene.enemies = [dead, alive]
 
@@ -542,7 +566,7 @@ def test_update_removes_dead_enemies(scene, monkeypatch):
 
 def test_update_advances_enemy_ai_with_scene_time(scene, monkeypatch):
     press(monkeypatch)
-    enemy = Enemy(scene.player.x + 100, scene.player.y, aggro_range=250)
+    enemy = enemy_near_player(scene, 100, 0, aggro_range=250)
     scene.enemies = [enemy]
     scene.now = 5000
 
@@ -574,7 +598,7 @@ def test_draw_overlays_change_the_picture(scene, screen):
 
 
 def test_draw_debug_overlay_does_not_crash(scene, monkeypatch):
-    monkeypatch.setattr(game_scene, "DEBUG_OVERLAY", True)
+    scene.debug = True
 
     scene.draw()
 

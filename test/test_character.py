@@ -16,9 +16,7 @@ def test_character_movement():
 
     player.move(5, 10)
 
-    assert player.x == 5
-    assert player.y == 10
-
+    assert (player.row, player.col) == (5, 10)
 
 # checks that taking damage lowers health
 def test_character_takes_damage():
