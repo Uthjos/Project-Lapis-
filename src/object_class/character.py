@@ -17,13 +17,8 @@ class Character(Entity):
         self.facing = (1, 0)
         self.last_attack_time = -math.inf
 
-    def move(self, x, y):
-        # One axis at a time so the character slides along edges instead of sticking
-        if x and self._can_stand(x, 0):
-            self.x += x
-        if y and self._can_stand(0, y):
-            self.y += y
-        self._sync_hitboxes()
+    def move(self, drow, dcol):
+        self.move_grid(drow, dcol)
 
     def update_state(self, action, direction):
         self.direction = direction
