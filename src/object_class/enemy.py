@@ -60,14 +60,19 @@ class Enemy(Entity):
         if self.state == EnemyState.DEAD:
             return
         super().take_damage(damage)
+        self.velocity.update(0, 0)  # a hit stops the enemy's movement basically stagger
         if not self.is_alive():
             self._set_state(EnemyState.DEAD, self._now)
         elif self.hurt_ms > 0:
             self._set_state(EnemyState.HURT, self._now)
 
     def draw(self, surface, offset=(0, 0)):
-        """Fallback so a plain Enemy is visible; subclasses draw their sprites."""
-        pygame.draw.rect(surface, (200, 50, 50), move(*offset), width=2)
+        pygame.draw.rect(
+            surface,
+            (200, 50, 50),
+            self.hurtbox.move(*offset),
+            width=2
+        )
 
     # Enemy AI
     def update(self, player, now):

@@ -45,6 +45,10 @@ MOVE_KEYS = [
 ]
 
 
+MAX_SPEED = 180      # px/s  (your old 3 px/frame at 60 FPS)
+ACCEL = 1200         # px/s² while a key is held
+FRICTION = 1600      # px/s² when no key is held
+
 
 BACKGROUND_COLOR = (0, 0, 0)
 TILE_SCALE = 3
@@ -205,12 +209,20 @@ class GameScene(BaseScene):
 
     def update(self, dt):
         if not self.frozen:
-            moving = self._handle_movement()
-            self.player.update(moving, dt)  # idle/run/attack animation
-            seconds = min(dt, 50) / 1000 # convert ms to seconds
-            self._handle_movement(seconds)
+            dt_ms = min(max(dt, 0), 50)
+            dt_seconds = dt_ms / 1000.0
+
+            # Process movement once, using grid coordinates.
+            moving = self._handle_movement(dt_seconds)
+
+            # Update animation using milliseconds.
+            self.player.update(moving, dt_ms)
+
+            # Update enemies, objects, and other world systems.
             self._update_world()
-            self.camera.follow(self.player.hurtbox) # make a rect the center of screen
+
+            # Camera follows the player's pixel-space hurtbox.
+            self.camera.follow(self.player.hurtbox)
 
     def draw(self):
         cam = self.camera
@@ -272,32 +284,36 @@ class GameScene(BaseScene):
 
     # ---------- update helpers
     def _handle_movement(self, dt):
-        """Move and turn the player from the WASD keys."""
+        """Move and turn the player using WASD in isometric grid coordinates."""
+
         keys = pygame.key.get_pressed()
-        drow = dcol = 0
+
+        drow = 0
+        dcol = 0
+
         for key, (kr, kc), facing in MOVE_KEYS:
             if keys[key]:
                 drow += kr
                 dcol += kc
+
                 self.player.facing = facing
-                if facing[0]:
+
+                if facing[0] != 0:
                     self.facing_right = facing[0] > 0
 
+        if drow == 0 and dcol == 0:
+            return False
+
+        # Normalize diagonal movement.
         length = math.hypot(drow, dcol)
-        if length:
-            # player now moves by delta time
-            step = PLAYER_SPEED * dt / length
-            self.player.move(drow * step, dcol * step)
-                dx, dy = dx + kx, dy + ky
-                self.player.facing = (kx, ky)
-        if dx or dy:
-            length = math.hypot(dx, dy)
-            drow, dcol = self.grid.screen_to_grid_delta(
-                dx / length * PLAYER_SPEED,
-                dy / length * PLAYER_SPEED,
-            )
-            self.player.move_grid(drow, dcol)
-        return bool(dx or dy)
+        drow /= length
+        dcol /= length
+
+        # PLAYER_SPEED is measured in grid tiles per second.
+        return self.player.move(
+            drow * PLAYER_SPEED * dt,
+            dcol * PLAYER_SPEED * dt
+        )
 
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
