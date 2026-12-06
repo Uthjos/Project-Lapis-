@@ -55,11 +55,11 @@ class Slime(Enemy):
             frames = load_strip(sprite_dir / filename, cls.FRAME_SIZE, cls.FRAME_SIZE)
             cls.animations[name] = Animation(frames, durations, loop)
 
-    def __init__(self, x, y):
+    def __init__(self, row, col):
         anims = self.animations
         super().__init__(
-            x,
-            y,
+            row,
+            col,
             health=30,
             speed=4.0,
             damage=8,

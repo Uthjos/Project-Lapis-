@@ -2,7 +2,6 @@ import math
 from pathlib import Path
 
 import pygame
-from pygame import Vector2
 
 from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
@@ -17,7 +16,7 @@ from src.scene_base import BaseScene
 from src.scenes import Scene
 from src.ui.inventory_ui import InventoryUI
 
-PLAYER_SPEED = 3 # grid units per second
+PLAYER_SPEED = 3
 ATTACK_DURATION = 2000
 FPS = 60
 DEBUG_OVERLAY = False
@@ -25,6 +24,7 @@ DEBUG_OVERLAY = False
 SPRITE_DIR = Path(__file__).resolve().parent / "assets" / "sprites"
 TILE_DIR = Path(__file__).resolve().parent / "assets" / "tiles"
 SLIME_DIR = SPRITE_DIR / "Crypt Slime" / "Sprite Sheets"
+CHARACTER_DIR = SPRITE_DIR / "Adventurer"
 SLIME_COUNT = 4
 SLIME_MIN_DISTANCE = 4  # tiles (Manhattan) from the player spawn and from each other
 
@@ -32,6 +32,7 @@ SLIME_MIN_DISTANCE = 4  # tiles (Manhattan) from the player spawn and from each 
 # Slash info will move to weapon
 SLASH_MS = 150
 ACTIONS_DIR = Path(__file__).resolve().parent / "assets" / "actions"
+SLASH_FILE = "test_slash_reference.png"  # slash image inside ACTIONS_DIR; rename to match your file
 SLASH_ANGLES = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}
 
 # (key, (dx, dy)) in the order they are applied each frame.
@@ -55,7 +56,7 @@ STAGE_COLS = 32
 
 TILESET = TileSet(
     {
-        Tile.VOID: TileType("void"),
+        Tile.VOID: TileType("void", walkable=False),
         Tile.WATER: TileType("water", "WaterTile.png", walkable=False),
         Tile.GRASS_CLEAN: TileType("grass", "Grass_Clean_Tile.png", walkable=True),
         Tile.LIGHT_DIRT: TileType("light", "Light_Dirt_Tile.png", walkable=True),
@@ -140,15 +141,13 @@ class GameScene(BaseScene):
         # Load assets.
         TILESET.load(load_environment_tile, TILE_SCALE)
         Slime.load_assets(SLIME_DIR)
+        Character.load_assets(CHARACTER_DIR)
+        self.slash_image = pygame.image.load(str(ACTIONS_DIR / SLASH_FILE)).convert_alpha()
 
-        # Build a fresh random stage. Row 0 is the back of the map (top of the screen).
+        # Stage and grid. The same seed rebuilds the same stage.
         self.stage = generate_stage(seed)
         self.grid = IsoGrid(self.stage.tiles, TILESET, *screen_size)
         self.background = self.grid.render(BACKGROUND_COLOR)
-        self.player_image = load_sprite("Sprite style 2.png")
-        self.slash_image = pygame.image.load(
-            str(ACTIONS_DIR / "test_slash_reference.png")
-        ).convert_alpha()
 
         # Player data.
         self.player = Character(*self.stage.spawn)
@@ -163,7 +162,6 @@ class GameScene(BaseScene):
         self.pause_menu = PauseMenu()
         self.inventory_open = False
         self.pause_open = False
-        self.facing_right = True
 
         # Time spent in a menu, so enemy and weapon timers freeze while open.
         self.paused_ms = 0
@@ -207,6 +205,8 @@ class GameScene(BaseScene):
 
     def update(self, dt):
         if not self.frozen:
+            moving = self._handle_movement()
+            self.player.update(moving, dt)  # idle/run/attack animation
             seconds = min(dt, 50) / 1000 # convert ms to seconds
             self._handle_movement(seconds)
             self._update_world()
@@ -288,6 +288,16 @@ class GameScene(BaseScene):
             # player now moves by delta time
             step = PLAYER_SPEED * dt / length
             self.player.move(drow * step, dcol * step)
+                dx, dy = dx + kx, dy + ky
+                self.player.facing = (kx, ky)
+        if dx or dy:
+            length = math.hypot(dx, dy)
+            drow, dcol = self.grid.screen_to_grid_delta(
+                dx / length * PLAYER_SPEED,
+                dy / length * PLAYER_SPEED,
+            )
+            self.player.move_grid(drow, dcol)
+        return bool(dx or dy)
 
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
@@ -303,37 +313,11 @@ class GameScene(BaseScene):
         # camera offset, also negative so that it moves opposite to player
         off = (-cam.ix, -cam.iy)
 
-        # maybe change this in the future with more directional additions
-        sprite = (
-            self.player_image
-            if self.facing_right
-            else pygame.transform.flip(self.player_image, True, False)
-        )
-
-        # list of things that need to be drawn
-        #
-        # Ech tuple contains
-        # 1. The character's bottom y-coordinate (used for draing order).
-        # 2. The drawing function to call
-        # 3. The arguments needed by the drawing function
-        drawables = [
-            (
-                self.player.movement_hitbox.bottom,
-                surface.blit,
-                sprite,
-                (self.player.x + off[0], self.player.y + off[1])
-            )
-        ]
-
-        # adds every enemy to drawable list
-        drawables += [
-            (e.movement_hitbox.bottom, e.draw, surface, off)
-            for e in self.enemies
-        ]
-
-        # sort all characters by their bottom y-coordinates
-        for _, draw, *args in sorted(drawables, key=lambda d: d[0]):
-            draw(*args)
+        # Every character draws its own sprite. Sorting by the feet's bottom y
+        # puts whoever is lower on screen in front.
+        entities = [self.player, *self.enemies]
+        for entity in sorted(entities, key=lambda e: e.movement_hitbox.bottom):
+            entity.draw(surface, off)
 
     def _draw_debug_world(self, view, cam):
         """

@@ -21,8 +21,8 @@ class Enemy(Entity):
     """Enemy class"""
     def __init__(
         self,
-        x,
-        y,
+        row,
+        col,
         health=50,
         speed=1.5,
         damage=10,
@@ -33,7 +33,7 @@ class Enemy(Entity):
         hurt_ms=0,
         death_ms=0,
     ):
-        super().__init__(x, y, health)
+        super().__init__(row, col, health)
         self.speed = speed
         self.damage = damage
         self.aggro_range = aggro_range
