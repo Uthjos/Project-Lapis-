@@ -13,9 +13,9 @@ from src.object_class.weapon import Weapon
 class Character(Entity):
     """Character class"""
 
-    # ---- Adventurer sheets: 8 frames of 96x80 each, one sheet per direction.
+    # ---- Adventurer sheets: frames of FRAME_SIZE, one sheet per direction.
     FRAME_SIZE = (120, 100)
-    ANCHOR = (47, 58)  # ground point of an unscaled frame: between the adventurer's feet
+    ANCHOR = (58, 72)  # ground point of an unscaled frame: between the adventurer's feet
     SCALE = 1  # draw size multiplier; whole numbers keep the pixel art sharp
     # name -> (folder, ms per frame, loops?). Files are <folder>/<name>_<direction>.png
     SHEETS: ClassVar[dict[str, tuple[str, int, bool]]] = {
@@ -47,8 +47,8 @@ class Character(Entity):
                     frames, [frame_ms] * len(frames), loop
                 )
 
-    def __init__(self, x=0, y=0, health=100):
-        super().__init__(x, y, health)
+    def __init__(self, row=0.0, col=0.0, health=100):
+        super().__init__(row, col, health)
         self.direction = SpriteDirection.S
         self.action = Action.IDLE
         self.inventory = Inventory()
@@ -59,13 +59,9 @@ class Character(Entity):
         self._attack_count = 0
         self._play("idle")
 
-    def move(self, x, y):
-        # One axis at a time so the character slides along edges instead of sticking
-        if x and self._can_stand(x, 0):
-            self.x += x
-        if y and self._can_stand(0, y):
-            self.y += y
-        self._sync_hitboxes()
+    def move(self, drow, dcol):
+        """Move by (drow, dcol) grid tiles, one axis at a time so the character slides along walls."""
+        self.move_grid(drow, dcol)
 
     def update_state(self, action, direction):
         self.direction = direction
@@ -125,11 +121,13 @@ class Character(Entity):
             self.anim.play(animation, restart)
 
     # ---------- drawing
-    def draw(self, surface):
+    def draw(self, surface, offset=(0, 0)):
+        """Draw at the feet position. offset is the camera shift (-camera x, -camera y)."""
+        ox, oy = offset
         if self.anim is None:  # no art loaded: show the body box instead
-            pygame.draw.rect(surface, (50, 120, 220), self.hurtbox, width=2)
+            pygame.draw.rect(surface, (50, 120, 220), self.hurtbox.move(ox, oy), width=2)
             return
         ax, ay = self.ANCHOR[0] * self.SCALE, self.ANCHOR[1] * self.SCALE
         # Entity x, y is the top-left of its 32x32 body, so the feet are at (x + 16, y + 32).
         feet_x, feet_y = self.x + 16, self.y + 32
-        surface.blit(self.anim.image, (round(feet_x - ax), round(feet_y - ay)))
+        surface.blit(self.anim.image, (round(feet_x - ax + ox), round(feet_y - ay + oy)))
