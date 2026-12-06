@@ -137,15 +137,9 @@ class GameScene(BaseScene):
         # Load assets.
         TILESET.load(load_environment_tile, TILE_SCALE)
         Slime.load_assets(SLIME_DIR)
-
-        # Build a fresh random stage. Row 0 is the back of the map (top of the screen).
-        self.stage = generate_stage(seed)
-        self.grid = IsoGrid(self.stage.tiles, TILESET, *screen_size)
+        Character.load_assets(CHARACTER_DIR)
+        self.grid = IsoGrid(TILE_MAP, TILESET, *screen_size)
         self.background = self.grid.render(BACKGROUND_COLOR)
-        self.player_image = load_sprite("Sprite style 2.png")
-        self.slash_image = pygame.image.load(
-            str(ACTIONS_DIR / "test_slash_reference.png")
-        ).convert_alpha()
 
         # Player data.
         self.player = Character(*self.stage.spawn)
@@ -160,7 +154,6 @@ class GameScene(BaseScene):
         self.pause_menu = PauseMenu()
         self.inventory_open = False
         self.pause_open = False
-        self.facing_right = True
 
         # Time spent in a menu, so enemy and weapon timers freeze while open.
         self.paused_ms = 0
@@ -204,7 +197,7 @@ class GameScene(BaseScene):
 
     def update(self, dt):
         if not self.frozen:
-            self._handle_movement()
+            moving = self._handle_movement()
             self._update_world()
             self.camera.follow(self.player.hurtbox) # make a rect the center of screen
 
@@ -268,7 +261,7 @@ class GameScene(BaseScene):
 
     # ---------- update helpers
     def _handle_movement(self):
-        """Move and turn the player from the WASD keys."""
+        """Move and turn the player from the WASD keys. True if any key was held."""
         keys = pygame.key.get_pressed()
         dx = dy = 0
         for key, (kx, ky) in MOVE_KEYS:
