@@ -7,6 +7,7 @@ from src.object_class.entity import Entity
 
 
 class EnemyState(Enum):
+    """Enemy action states enum"""
     IDLE = auto()
     CHASE = auto()
     WINDUP = auto()
@@ -54,6 +55,7 @@ class Enemy(Entity):
         )
 
     def take_damage(self, damage):
+        """apply damage to enemy object method"""
         if self.state == EnemyState.DEAD:
             return
         super().take_damage(damage)
@@ -62,9 +64,9 @@ class Enemy(Entity):
         elif self.hurt_ms > 0:
             self._set_state(EnemyState.HURT, self._now)
 
-    def draw(self, surface):
+    def draw(self, surface, offset=(0, 0)):
         """Fallback so a plain Enemy is visible; subclasses draw their sprites."""
-        pygame.draw.rect(surface, (200, 50, 50), self.hurtbox, width=2)
+        pygame.draw.rect(surface, (200, 50, 50), self.hurtbox.move(*offset), width=2)
 
     # Enemy AI
     def update(self, player, now):
@@ -117,15 +119,13 @@ class Enemy(Entity):
 
     # ---------- movement ----------
     def _step_toward(self, target):
+        if self.collision_map is None:
+            return
         ex, ey = self.hurtbox.center
         tx, ty = target.hurtbox.center
         dx, dy = tx - ex, ty - ey
         length = math.hypot(dx, dy) or 1
-        dx, dy = dx / length * self.speed, dy / length * self.speed
-
-        # One axis at a time so enemies slide along walls/water like the player does.
-        if dx and self._can_stand(dx, 0):
-            self.x += dx
-        if dy and self._can_stand(0, dy):
-            self.y += dy
-        self._sync_hitboxes()
+        drow, dcol = self.collision_map.screen_to_grid_delta(
+            dx / length * self.speed, dy / length * self.speed
+        )
+        self.move_grid(drow, dcol)

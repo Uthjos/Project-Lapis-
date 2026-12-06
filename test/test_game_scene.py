@@ -1,16 +1,23 @@
+import math
+
 import pygame
 import pytest
+from grid_helpers import place
 
 from src import game_scene
+from src.camera.camera import Camera
 from src.game_scene import (
     PLAYER_SPEED,
-    SLIME_SPAWN_TILES,
-    TILE_MAP,
+    SLIME_COUNT,
+    SLIME_MIN_DISTANCE,
+    STAGE_COLS,
+    STAGE_ROWS,
     TILESET,
     GameScene,
     draw_health_bar,
     draw_slash,
     generate_enemies,
+    generate_stage,
     main_game,
 )
 from src.iso_math.tile_set import Tile
@@ -27,27 +34,61 @@ class FakeGrid:
     def tile_center(self, row, col):
         return (100 * col, 100 * row)
 
+    def grid_to_world(self, row, col):
+        return (100 * col, 100 * row)
+
+    def world_to_grid(self, px, py):
+        return (py / 100, px / 100)
+
+    def screen_to_grid_delta(self, dx, dy):
+        return (dy / 100, dx / 100)
+
+    def is_walkable_grid(self, row, col):
+        return True
+
     def is_walkable(self, px, py):
         return True
 
 
+
+def enemy_near_player(scene, dx, dy, **kwargs):
+    """An Enemy dx, dy screen pixels away from the player, on the scene's real grid."""
+    drow, dcol = scene.grid.screen_to_grid_delta(dx, dy)
+    enemy = Enemy(scene.player.row + drow, scene.player.col + dcol, **kwargs)
+    enemy.set_collision_map(scene.grid)
+    return enemy
+
+
+SEED = 1234  # fixed stage so GameScene tests are repeatable
+
+@pytest.fixture
+def scene(screen):
+    return GameScene(screen, seed=SEED)
+
+def make_camera(w=300, h=300):
+    return Camera(w, h, w, h)
+
 # ---------- map data ----------
-def test_tile_map_uses_only_known_tiles():
-    for row in TILE_MAP:
+@pytest.mark.parametrize("seed", range(10))
+def test_generated_stage_uses_only_known_tiles(seed):
+    stage = generate_stage(seed)
+
+    assert len(stage.tiles) == STAGE_ROWS
+    assert all(len(row) == STAGE_COLS for row in stage.tiles)
+    for row in stage.tiles:
         for tile_id in row:
             assert tile_id in TILESET.types
 
 
-def test_tile_map_is_not_empty():
-    assert len(TILE_MAP) > 0
-    assert all(len(row) > 0 for row in TILE_MAP)
+def test_generate_stage_is_repeatable_by_seed():
+    assert generate_stage(7).tiles == generate_stage(7).tiles
+    assert generate_stage(7).tiles != generate_stage(8).tiles
 
 
-def test_slime_spawn_tiles_are_inside_map_and_walkable():
-    for row, col in SLIME_SPAWN_TILES:
-        assert 0 <= row < len(TILE_MAP)
-        assert 0 <= col < len(TILE_MAP[row])
-        assert TILESET.is_walkable(TILE_MAP[row][col])
+def test_unseeded_stage_reports_a_seed_that_rebuilds_it():
+    stage = generate_stage()
+
+    assert generate_stage(stage.seed).tiles == stage.tiles
 
 
 def test_tileset_walkability():
@@ -57,25 +98,28 @@ def test_tileset_walkability():
 
 
 # ---------- helpers ----------
+
+
 def test_generate_enemies_spawns_one_slime_per_spawn_tile(slime_assets):
     grid = FakeGrid()
+    spawn_tiles = [(2, 6), (7, 5), (3, 5)]
 
-    enemies = generate_enemies(grid)
+    enemies = generate_enemies(grid, spawn_tiles)
 
-    assert len(enemies) == len(SLIME_SPAWN_TILES)
-    for enemy, (row, col) in zip(enemies, SLIME_SPAWN_TILES):
-        cx, cy = grid.tile_center(row, col)
-        assert isinstance(enemy, Slime)
-        assert (enemy.x, enemy.y) == (cx - 16, cy - 24)
+    assert len(enemies) == len(spawn_tiles)
+    for enemy, (row, col) in zip(enemies, spawn_tiles):
+        assert (enemy.row, enemy.col) == (row, col)
+        # feet box is centred on the tile: x = cx - 16, y = cy - 24
+        assert (enemy.x, enemy.y) == (100 * col - 16, 100 * row - 24)
         assert enemy.collision_map is grid
 
 
 def test_draw_health_bar_shows_remaining_health():
     surface = pygame.Surface((200, 200))
-    entity = Entity(50, 50, health=30)
-    entity.take_damage(15)  # half health
+    entity = place(Entity(health=30), 50, 50)
+    entity.take_damage(15)  # half health # half health
 
-    draw_health_bar(surface, entity)
+    draw_health_bar(surface, entity, make_camera())
 
     # Bar sits 8px above the hurtbox; left half is filled red, right half is empty.
     assert tuple(surface.get_at((60, 44)))[:3] == (220, 30, 30)
@@ -102,7 +146,7 @@ def test_draw_slash_draws_during_attack_window():
     slash = pygame.Surface((10, 10), pygame.SRCALPHA)
     slash.fill((255, 255, 255, 255))
 
-    draw_slash(surface, slash, make_attacking_player(1000), 1010)
+    draw_slash(surface, slash, make_attacking_player(1000), 1010, make_camera())
 
     assert surface_bytes(surface) != before
 
@@ -113,7 +157,7 @@ def test_draw_slash_does_nothing_after_window():
     slash = pygame.Surface((10, 10), pygame.SRCALPHA)
     slash.fill((255, 255, 255, 255))
 
-    draw_slash(surface, slash, make_attacking_player(1000), 1000 + game_scene.SLASH_MS)
+    draw_slash(surface, slash, make_attacking_player(1000), 1000 + game_scene.SLASH_MS, make_camera())
 
     assert surface_bytes(surface) == before
 
@@ -124,7 +168,7 @@ def test_draw_slash_does_nothing_without_weapon():
     slash = pygame.Surface((10, 10), pygame.SRCALPHA)
     slash.fill((255, 255, 255, 255))
 
-    draw_slash(surface, slash, Character(100, 100), 0)
+    draw_slash(surface, slash, Character(100, 100), 0, make_camera())
 
     assert surface_bytes(surface) == before
 
@@ -253,20 +297,49 @@ def press(monkeypatch, *keys):
     monkeypatch.setattr(pygame.key, "get_pressed", lambda: Pressed(*keys))
 
 
-@pytest.fixture
-def scene(screen):
-    game = GameScene(screen)
-    game.player.set_collision_map(None)  # tests move the player freely
-    return game
-
-
 def test_game_scene_is_a_base_scene(scene):
     assert isinstance(scene, BaseScene)
     assert scene.FPS == game_scene.FPS
 
 
+def test_game_scene_uses_generated_stage(scene):
+    assert scene.grid.tile_map is scene.stage.tiles
+    assert scene.stage.seed == SEED
+
+
+def test_each_game_gets_its_own_random_stage(screen):
+    assert GameScene(screen).stage.seed != GameScene(screen).stage.seed
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_player_spawns_standing_on_walkable_ground(screen, seed):
+    game = GameScene(screen, seed=seed)
+    row, col = game.stage.spawn
+
+    assert game.stage.is_walkable(row, col)
+    assert game.grid.tile_at(*game.player.movement_hitbox.center) == game.stage.tiles[row][col]
+    assert game.player._can_stand(0, 0)  # feet box fully on walkable tiles
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_slimes_spawn_on_walkable_ground_away_from_player(screen, seed):
+    game = GameScene(screen, seed=seed)
+    spawn_center = game.grid.tile_center(*game.stage.spawn)
+
+    assert len(game.enemies) == SLIME_COUNT
+    for slime in game.enemies:
+        assert slime._can_stand(0, 0)
+        assert slime.movement_hitbox.center != spawn_center
+    # Distance check in tile units, using the generator's own spawn list.
+    for row, col in game.stage.pick_spawn_tiles(
+        SLIME_COUNT, rng=game.stage.seed, min_distance=SLIME_MIN_DISTANCE
+    ):
+        sr, sc = game.stage.spawn
+        assert abs(row - sr) + abs(col - sc) >= SLIME_MIN_DISTANCE
+
+
 def test_game_scene_starts_with_slimes_and_armed_player(scene):
-    assert len(scene.enemies) == len(SLIME_SPAWN_TILES)
+    assert len(scene.enemies) == SLIME_COUNT
     assert all(isinstance(e, Slime) for e in scene.enemies)
     assert isinstance(scene.player.equipped_item, Weapon)
     assert scene.frozen is False
@@ -406,7 +479,8 @@ def test_update_moves_and_turns_player(scene, monkeypatch, pressed_key, dx, dy, 
 
     assert scene.update(16) is None
 
-    assert (scene.player.x - x, scene.player.y - y) == (dx, dy)
+    assert scene.player.x - x == pytest.approx(dx, abs=1e-6)
+    assert scene.player.y - y == pytest.approx(dy, abs=1e-6)
     assert tuple(scene.player.facing) == facing
 
 
@@ -441,14 +515,16 @@ def test_diagonal_input_moves_both_axes_and_faces_last_key_applied(scene, monkey
 
     scene.update(16)
 
-    assert (scene.player.x - x, scene.player.y - y) == (PLAYER_SPEED, -PLAYER_SPEED)
+    d = PLAYER_SPEED / math.sqrt(2)   # input is normalised
+    assert scene.player.x - x == pytest.approx(d, abs=1e-6)
+    assert scene.player.y - y == pytest.approx(-d, abs=1e-6)
     assert tuple(scene.player.facing) == (1, 0)  # D is applied after W
 
 
 def test_update_does_nothing_while_frozen(scene, monkeypatch):
     press(monkeypatch, pygame.K_d, pygame.K_SPACE)
     x = scene.player.x
-    enemy = Enemy(scene.player.x + 40, scene.player.y)
+    enemy = enemy_near_player(scene, 40, 0)
     scene.enemies = [enemy]
 
     for flag in ("inventory_open", "pause_open"):
@@ -463,7 +539,7 @@ def test_update_does_nothing_while_frozen(scene, monkeypatch):
 # ----- update: combat and enemies
 def test_space_attacks_enemy_in_front_of_player(scene, monkeypatch):
     press(monkeypatch, pygame.K_SPACE)
-    enemy = Enemy(scene.player.x + 40, scene.player.y)
+    enemy = enemy_near_player(scene, 40, 0)
     scene.enemies = [enemy]
     scene.now = 0
 
@@ -474,8 +550,8 @@ def test_space_attacks_enemy_in_front_of_player(scene, monkeypatch):
 
 def test_update_removes_dead_enemies(scene, monkeypatch):
     press(monkeypatch)
-    dead = Enemy(0, 0)
-    alive = Enemy(9000, 9000)
+    dead = enemy_near_player(scene, 0, 0)
+    alive = enemy_near_player(scene, 9000, 0)  # far outside aggro range
     dead.take_damage(999)
     scene.enemies = [dead, alive]
 
@@ -486,7 +562,7 @@ def test_update_removes_dead_enemies(scene, monkeypatch):
 
 def test_update_advances_enemy_ai_with_scene_time(scene, monkeypatch):
     press(monkeypatch)
-    enemy = Enemy(scene.player.x + 100, scene.player.y, aggro_range=250)
+    enemy = enemy_near_player(scene, 100, 0, aggro_range=250)
     scene.enemies = [enemy]
     scene.now = 5000
 
@@ -518,7 +594,7 @@ def test_draw_overlays_change_the_picture(scene, screen):
 
 
 def test_draw_debug_overlay_does_not_crash(scene, monkeypatch):
-    monkeypatch.setattr(game_scene, "DEBUG_OVERLAY", True)
+    scene.debug = True
 
     scene.draw()
 

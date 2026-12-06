@@ -1,10 +1,14 @@
+import math
 from pathlib import Path
 
 import pygame
 
+from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
+from src.map_gen import VoronoiMapGenerator
 from src.object_class.character import Character
+from src.object_class.entity import FOOT_RADIUS
 from src.object_class.slime import Slime
 from src.object_class.starting_items import give_starting_items
 from src.pause_menu import PauseAction, PauseMenu
@@ -20,8 +24,8 @@ DEBUG_OVERLAY = False
 SPRITE_DIR = Path(__file__).resolve().parent / "assets" / "sprites"
 TILE_DIR = Path(__file__).resolve().parent / "assets" / "tiles"
 SLIME_DIR = SPRITE_DIR / "Crypt Slime" / "Sprite Sheets"
-SLIME_SPAWN_TILES = [(2, 6), (7, 5), (3, 5), (7, 7)]
-CHARACTER_DIR = SPRITE_DIR / "Adventurer"
+SLIME_COUNT = 4
+SLIME_MIN_DISTANCE = 4  # tiles (Manhattan) from the player spawn and from each other
 
 
 # Slash info will move to weapon
@@ -41,19 +45,10 @@ MOVE_KEYS = [
 BACKGROUND_COLOR = (0, 0, 0)
 TILE_SCALE = 3
 
-# Row 0 is the back of the map (top of the screen); each row's first column is on the left.
-TILE_MAP = [
-    [0, 1, 7, 6, 7, 1, 1, 10, 10, 0],
-    [1, 6, 7, 7, 8, 8, 1, 11, 1, 1],
-    [1, 1, 8, 7, 4, 8, 1, 11, 7, 1],
-    [1, 1, 8, 4, 4, 8, 1, 4, 6, 6],
-    [9, 1, 8, 8, 8, 8, 1, 4, 7, 1],
-    [9, 9, 1, 1, 8, 8, 1, 9, 7, 1],
-    [1, 9, 4, 6, 9, 8, 8, 1, 1, 1],
-    [9, 1, 4, 6, 1, 1, 8, 8, 1, 1],
-    [10, 1, 8, 8, 1, 8, 6, 9, 6, 6],
-    [0, 1, 1, 1, 1, 8, 1, 1, 6, 0],  # <-- Bottom-most tile
-]
+# Stage size in tiles. There is no camera yet, so the whole stage must fit on screen:
+# at TILE_SCALE 3 a 1280x720 window holds rows + cols <= 26 (12x12 is 1152x624 px).
+STAGE_ROWS = 32
+STAGE_COLS = 32
 
 TILESET = TileSet(
     {
@@ -69,21 +64,35 @@ TILESET = TileSet(
     }
 )
 
+MAP_GENERATOR = VoronoiMapGenerator(Tile, TILESET)
 
-def draw_slash(screen, slash_image, player, now):
+
+def generate_stage(seed=None):
+    """A new random stage. Pass a seed to rebuild the same one (e.g. for multiplayer)."""
+    return MAP_GENERATOR.generate(STAGE_ROWS, STAGE_COLS, seed=seed)
+
+
+def draw_slash(
+        screen,
+        slash_image,
+        player,
+        now,
+        cam
+):
     weapon = player.equipped_item
     elapsed = now - player.last_attack_time
     if weapon is None or elapsed >= SLASH_MS:
         return
     rect = weapon.attack_rect(player.hurtbox.center, player.facing)
+    rect = rect.move(-cam.ix, -cam.iy)
     img = pygame.transform.scale(slash_image, rect.size)
     img = pygame.transform.rotate(img, SLASH_ANGLES.get(tuple(player.facing), 0))
     img.set_alpha(int(255 * (1 - elapsed / SLASH_MS)))
     screen.blit(img, img.get_rect(center=rect.center))
 
 
-def draw_health_bar(screen, entity):
-    box = entity.hurtbox
+def draw_health_bar(screen, entity, cam):
+    box = entity.hurtbox.move(-cam.ix, -cam.iy)
     bar_rect = pygame.Rect(box.x, box.y - 8, box.width, 5)
     fill = bar_rect.copy()
     fill.width = int(bar_rect.width * entity.health / entity.max_health)
@@ -92,12 +101,11 @@ def draw_health_bar(screen, entity):
     pygame.draw.rect(screen, (0, 0, 0), bar_rect, width=1)
 
 
-def generate_enemies(grid):
-    """One slime on each tile in SLIME_SPAWN_TILES."""
+def generate_enemies(grid, spawn_tiles):
+    """One slime on each (row, col) in spawn_tiles."""
     enemies_list = []
-    for row, col in SLIME_SPAWN_TILES:
-        cx, cy = grid.tile_center(row, col)
-        slime = Slime(cx - 16, cy - 24)
+    for row, col in spawn_tiles:
+        slime = Slime(row, col)
         slime.set_collision_map(grid)
         enemies_list.append(slime)
     return enemies_list
@@ -122,7 +130,7 @@ class GameScene(BaseScene):
 
     FPS = FPS
 
-    def __init__(self, screen):
+    def __init__(self, screen, seed=None):
         super().__init__(screen)
         screen_size = screen.get_size()
 
@@ -134,11 +142,14 @@ class GameScene(BaseScene):
         self.background = self.grid.render(BACKGROUND_COLOR)
 
         # Player data.
-        self.player = Character(screen_size[0] / 2, screen_size[1] / 2)  # center
+        self.player = Character(*self.stage.spawn)
         self.player.set_collision_map(self.grid)
         give_starting_items(self.player)
 
-        self.enemies = generate_enemies(self.grid)
+        slime_tiles = self.stage.pick_spawn_tiles(
+            SLIME_COUNT, rng=self.stage.seed, min_distance=SLIME_MIN_DISTANCE
+        )
+        self.enemies = generate_enemies(self.grid, slime_tiles)
         self.inventory_ui = InventoryUI(self.player.inventory, self.player)
         self.pause_menu = PauseMenu()
         self.inventory_open = False
@@ -147,6 +158,14 @@ class GameScene(BaseScene):
         # Time spent in a menu, so enemy and weapon timers freeze while open.
         self.paused_ms = 0
         self.now = 0
+
+        # Create Camera and pass screen size and actual pixel size of the screen
+        self.camera = Camera(*screen_size, self.grid.map_w, self.grid.map_h)
+        self.camera.follow(self.player.hurtbox)
+
+        # reimplementation of debug
+        self.debug = DEBUG_OVERLAY
+        self.debug_font = pygame.font.Font(None, 20)
 
     @property
     def frozen(self):
@@ -162,12 +181,16 @@ class GameScene(BaseScene):
     def handle_event(self, event):
         if event.type == pygame.QUIT:
             return Scene.QUIT
-        if _is_key(event, pygame.K_ESCAPE):
+        if _is_key(event, pygame.K_F3):
+            self.debug = not self.debug
+        elif _is_key(event, pygame.K_ESCAPE):
             self._handle_escape()
         elif self.pause_open:
             return self._handle_pause_event(event)
         elif _is_key(event, pygame.K_i):
             self.inventory_open = not self.inventory_open
+        elif event.type == pygame.MOUSEWHEEL and not self.frozen:
+            self.camera.change_zoom(1.1 ** event.y)
         elif self.inventory_open:
             self.inventory_ui.handle_event(event, self.screen.get_size())
         return None
@@ -176,22 +199,45 @@ class GameScene(BaseScene):
         if not self.frozen:
             moving = self._handle_movement()
             self._update_world()
-            self.player.update(moving, dt)
+            self.camera.follow(self.player.hurtbox) # make a rect the center of screen
 
     def draw(self):
-        screen = self.screen
-        screen.blit(self.background, (0, 0))
-        self._draw_characters()
+        cam = self.camera
+
+        # Create a temporary surface representing the camera's view of the world.
+        # Its dimensions are based on the visible world area, not the screen size.
+        view = pygame.Surface(cam.view_size())
+        view.fill(BACKGROUND_COLOR)
+
+        # background: negative offset also handles zoomed-out views bigger than the map
+        view.blit(self.background, (-cam.ix, -cam.iy))
+
+        self._draw_characters(view, cam)
         for enemy in self.enemies:
             if enemy.is_alive():
-                draw_health_bar(screen, enemy)
+                draw_health_bar(view, enemy, cam)
+        draw_slash(view, self.slash_image, self.player, self.now, cam)
 
+        if self.debug:
+            self._draw_debug_world(view, cam)
+
+        w, h = cam.view_size()
+
+        # Scale the entire camera surface according  to the current zoom level.
+        # zoom larger than 1, makes world bigger
+        # zoom less than 1, shrinks world
+        scaled = pygame.transform.scale(view, (round(w * cam.zoom), round(h * cam.zoom)))
+        self.screen.blit(scaled, (0, 0))
+
+        if self.debug:
+            self._draw_debug_hud()
+
+        # screen-space overlays: not zoomed
         if self.inventory_open:
-            self.inventory_ui.draw(screen)
+            self.inventory_ui.draw(self.screen)
         if self.pause_open:
-            self.pause_menu.draw(screen)
-        if DEBUG_OVERLAY:
-            self._draw_debug_overlay()
+            self.pause_menu.draw(self.screen)
+
 
     # ---------- event helpers
     def _handle_escape(self):
@@ -217,13 +263,19 @@ class GameScene(BaseScene):
     def _handle_movement(self):
         """Move and turn the player from the WASD keys. True if any key was held."""
         keys = pygame.key.get_pressed()
-        moving = False
-        for key, (dx, dy) in MOVE_KEYS:
+        dx = dy = 0
+        for key, (kx, ky) in MOVE_KEYS:
             if keys[key]:
-                self.player.move(dx * PLAYER_SPEED, dy * PLAYER_SPEED)
-                self.player.facing = (dx, dy)
-                moving = True
-        return moving
+                dx, dy = dx + kx, dy + ky
+                self.player.facing = (kx, ky)
+                if kx: self.facing_right = kx > 0
+        if dx or dy:
+            length = math.hypot(dx, dy)
+            drow,dcol = self.grid.screen_to_grid_delta(
+                dx / length * PLAYER_SPEED,
+                dy / length * PLAYER_SPEED,
+            )
+            self.player.move(drow, dcol)
 
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
@@ -234,23 +286,164 @@ class GameScene(BaseScene):
         self.enemies = [e for e in self.enemies if not e.removable]
 
     # ---------- draw helpers
-    def _draw_characters(self):
-        """Draw the player and enemies, sorted by feet position so lower is in front."""
-        entities = [self.player, *self.enemies]
-        for entity in sorted(entities, key=lambda e: e.movement_hitbox.bottom):
-            entity.draw(self.screen)
+    def _draw_characters(self, surface, cam):
+        """contain and draw all the different drawable characters."""
+        # camera offset, also negative so that it moves opposite to player
+        off = (-cam.ix, -cam.iy)
 
-    def _draw_debug_overlay(self):
-        pygame.draw.rect(self.screen, (255, 0, 0), self.player.movement_hitbox, width=2)
-        for enemy in self.enemies:
-            pygame.draw.rect(self.screen, (255, 255, 0), enemy.hurtbox, width=1)
+        # maybe change this in the future with more directional additions
+        sprite = (
+            self.player_image
+            if self.facing_right
+            else pygame.transform.flip(self.player_image, True, False)
+        )
+
+        # list of things that need to be drawn
+        #
+        # Ech tuple contains
+        # 1. The character's bottom y-coordinate (used for draing order).
+        # 2. The drawing function to call
+        # 3. The arguments needed by the drawing function
+        drawables = [
+            (
+                self.player.movement_hitbox.bottom,
+                surface.blit,
+                sprite,
+                (self.player.x + off[0], self.player.y + off[1])
+            )
+        ]
+
+        # adds every enemy to drawable list
+        drawables += [
+            (e.movement_hitbox.bottom, e.draw, surface, off)
+            for e in self.enemies
+        ]
+
+        # sort all characters by their bottom y-coordinates
+        for _, draw, *args in sorted(drawables, key=lambda d: d[0]):
+            draw(*args)
+
+    def _draw_debug_world(self, view, cam):
+        """
+        Draw world-space debugging shapes onto the camera surface.
+
+        These shapes are drawn before zooming, meaning they
+        scale along with the game world
+        """
         grid = self.grid
+        off = (-cam.ix, -cam.iy)
+
+        # Create a rectangle  representing the currently visible world area.
+        # Inflate it slightly so nearby tiles outside the camera boundary
+        # can still be considered when drawing debug info
+        visible = pygame.Rect(
+            cam.ix,
+            cam.iy,
+            *cam.view_size()
+        ).inflate(
+            grid.tile_w * 2,
+            grid.tile_h * 2
+        )
+
+        # Tile diamonds: green = walkable, red = blocked. Skip tiles outside the view.
         for r in range(grid.rows):
             for c in range(len(grid.tile_map[r])):
-                walkable = TILESET.is_walkable(grid.tile_map[r][c])
-                color = (0, 255, 0) if walkable else (255, 0, 0)
-                pygame.draw.polygon(self.screen, color, grid.tile_diamond(r, c), 1)
+                cx, cy = grid.tile_center(r, c)
 
+                # skip tiles whose centers are outside the visible area boundary
+                if not visible.collidepoint(cx, cy):
+                    continue
+                walkable = TILESET.is_walkable(grid.tile_map[r][c])
+                # Select a debug color based on walkability.
+                colour = (0, 255, 0) if walkable else (255, 0, 0)
+
+                # Get the four corners of the isometric tile diamond.
+                # Apply the camera offset to each point
+                points = [
+                    (x + off[0], y + off[1])
+                    for x, y in grid.tile_diamond(r, c)
+                ]
+
+                pygame.draw.polygon(view, colour, points, 1)
+
+        # Entities: player in cyan, enemies in yellow
+        entities = [(self.player, (0, 255, 255))] + [(e, (255, 255, 0)) for e in self.enemies]
+
+        # Define the four corners of the square footprint used
+        # by the character's collision checks
+        corners = [(-FOOT_RADIUS, -FOOT_RADIUS), (-FOOT_RADIUS, FOOT_RADIUS),
+                   (FOOT_RADIUS, FOOT_RADIUS), (FOOT_RADIUS, -FOOT_RADIUS)]
+
+        # draw debugging info for every entity
+        for entity, colour in entities:
+            pygame.draw.rect(view, colour, entity.hurtbox.move(*off), width=1)
+            pygame.draw.rect(view, (255, 0, 0), entity.movement_hitbox.move(*off), width=1)
+
+            # The square footprint that _can_stand tests, as it appears on screen (a diamond)
+            points = []
+            for dr, dc in corners:
+                # Convert each footprint corner from grid coordinates
+                # into world pixel coordinates
+                x, y = grid.grid_to_world(
+                    entity.row + dr,
+                    entity.col + dc
+                )
+
+                # Apply the camera offset to position the point on the view.
+                points.append((x + off[0], y + off[1]))
+            pygame.draw.polygon(view, (255, 140, 0), points, 1)
+
+            # Anchor point: the exact grid position
+            ax, ay = grid.grid_to_world(entity.row, entity.col)
+            pygame.draw.circle(
+                view, (255, 255, 255), (round(ax + off[0]), round(ay + off[1])), 2
+            )
+
+        # Weapon hit area, only while the swing is active
+        weapon = self.player.equipped_item
+        if weapon and self.now - self.player.last_attack_time < SLASH_MS:
+            rect = weapon.attack_rect(self.player.hurtbox.center, self.player.facing)
+            pygame.draw.rect(view, (255, 0, 255), rect.move(*off), width=1)
+
+    def _tile_name(self, row, col):
+        """
+        Return the readable name of a tile at a given grid position,
+
+        The tile map stores integer values rather than Tile enum members,
+        so Tile() converts the integer into its corresponding enum.
+        """
+        try:
+            return Tile(self.grid.tile_at_grid(row, col)).name
+        except ValueError:
+            return "UNKNOWN"
+
+    def _draw_debug_hud(self):
+        """
+        Draw screen-space debugging information.
+        """
+        # Get references to the camera, player, and isometric grid.
+        cam, player, grid = self.camera, self.player, self.grid
+
+        # Get the current mouse postion in screen coordinates.
+        mouse = pygame.mouse.get_pos()
+
+        # Convert the mouse position from screen coordinates
+        # into world coordinates using the camera.
+        mrow, mcol = grid.world_to_grid(*cam.to_world(*mouse))
+
+        # Prepare the debugging information to display.
+        lines = [
+            f"FPS {self.clock.get_fps():.0f}",
+            f"player grid ({player.row:.2f}, {player.col:.2f})",
+            f"player tile {self._tile_name(player.row, player.col)}",
+            f"camera ({cam.x:.0f}, {cam.y:.0f})  zoom {cam.zoom:.2f}",
+            f"mouse grid ({mrow:.2f}, {mcol:.2f})  {self._tile_name(mrow, mcol)}",
+            f"enemies {len(self.enemies)}",
+            "F3: toggle debug",
+        ]
+        for i, line in enumerate(lines):
+            label = self.debug_font.render(line, True, (255, 255, 255), (0, 0, 0))
+            self.screen.blit(label, (8, 8 + i * 18))
 
 def main_game(screen):
     """Scene entry point used by main.py."""

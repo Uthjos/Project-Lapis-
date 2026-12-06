@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Project Lapis: an isometric rogue-lite written in Python. Learn how it plays and download the game.">
+<title>Project Lapis</title>
+<link rel="icon" type="image/png" href="img/adventurer.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Work+Sans:wght@400;600&display=swap">
+<style>
+/* Project Lapis download page: styled like an old game-box instruction booklet. */
+:root {
+  color-scheme: light;
+  --paper: #fbfaf6;
+  --ink: #141414;
+  --lapis: #1f3a93;
+  --plate: #dfe6fb;
+  --mute: #444;
+  --pixel: "Pixelify Sans", system-ui, sans-serif;
+  --body: "Work Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.6 var(--body);
+  overflow-x: clip;
+}
+a { color: var(--lapis); }
+a:focus-visible { outline: 3px solid var(--lapis); outline-offset: 2px; }
+img { image-rendering: pixelated; }
+.wrap { max-width: 1040px; margin: 0 auto; }
+
+/* Top bar */
+.top { background: var(--lapis); color: #fff; }
+.top .wrap {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px;
+  padding: 14px 24px; font-family: var(--pixel); font-size: 16px;
+}
+.top .name { font-size: 22px; font-weight: 700; margin-right: auto; display: flex; align-items: center; gap: 10px; }
+.top a { color: #fff; padding: 10px 2px; }
+.top a:focus-visible { outline-color: #fff; }
+
+/* Two-column booklet page */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 32px; padding: 36px 24px;
+}
+h1, h2 { font-family: var(--pixel); line-height: 1.05; margin: 0; }
+h1 { font-size: clamp(32px, 5vw, 44px); font-weight: 700; margin-bottom: 12px; text-wrap: balance; }
+h2 { font-size: 20px; font-weight: 500; color: var(--lapis); margin: 26px 0 8px; }
+p { margin: 0 0 10px; max-width: 62ch; }
+.lede { font-size: 17px; }
+
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; align-items: center; }
+kbd {
+  font-family: var(--pixel); font-size: 15px; text-align: center;
+  background: #fff; border: 2px solid var(--ink); border-bottom-width: 5px; border-radius: 5px;
+  padding: 3px 10px; white-space: nowrap;
+}
+
+.download {
+  display: block; margin-top: 26px; padding: 16px;
+  background: var(--lapis); color: #fff; text-align: center; text-decoration: none;
+  font-family: var(--pixel); font-size: 20px;
+  border: 3px solid var(--ink); box-shadow: 5px 5px 0 var(--ink);
+  transition: transform .1s, box-shadow .1s;
+}
+.download:hover { transform: translate(2px, 2px); box-shadow: 3px 3px 0 var(--ink); }
+.download:focus-visible { outline-offset: 4px; }
+.note { font-size: 14px; color: var(--mute); margin-top: 10px; }
+
+/* Illustration plate: an isometric patch of real game tiles */
+.plate { border: 3px solid var(--ink); background: var(--plate); padding: 20px 8px; }
+.scene { position: relative; width: 256px; height: 186px; margin: 0 auto; }
+.scene img { position: absolute; width: 64px; height: 64px; }
+.scene .hero { width: 38px; height: 68px; z-index: 20; }
+.scene .slime { width: 72px; height: 48px; z-index: 20; }
+.cap { font-size: 14px; color: var(--mute); margin-top: 8px; }
+
+.team { list-style: none; padding: 0; margin: 0 0 10px; }
+.team li::before { content: "▸ "; color: var(--lapis); }
+
+footer { border-top: 3px solid var(--ink); }
+footer .wrap { padding: 16px 24px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 6px 24px; justify-content: space-between; }
+
+@media (prefers-reduced-motion: reduce) { .download { transition: none; } }
+@media (max-width: 600px) {
+  .grid { padding: 24px 16px; gap: 24px; }
+  .top .wrap { padding: 10px 16px; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <nav class="wrap" aria-label="Main">
+    <span class="name"><img src="img/adventurer.png" width="14" height="25" alt=""> Project Lapis</span>
+    <!-- TODO: replace # with the wiki address once it is hosted -->
+    <a href="#">Wiki</a>
+    <!-- TODO: replace # with the download address once a build is released -->
+    <a href="#">Download</a>
+  </nav>
+</header>
+
+<main class="wrap grid">
+  <section aria-labelledby="how">
+    <h1 id="how">How to play</h1>
+    <p class="lede">Project Lapis is an isometric rogue-lite written in Python. Every run drops you onto a stage that has never existed before, grown from regions of grass, dirt, rock and water.</p>
+
+    <h2>Controls</h2>
+    <div class="keys">
+      <kbd>W A S D</kbd><span>Move</span>
+      <kbd>Space</kbd><span>Slash in the direction you are facing</span>
+    </div>
+
+    <h2>Enemies</h2>
+    <p>Crypt Slimes hop toward you and attack up close. Strike first, then step back while your weapon cools down.</p>
+
+    <h2>Gear</h2>
+    <p>Weapons change how hard, how fast and how far you hit. Potions can heal you, make you stronger, or poison you if you guess wrong.</p>
+
+    <!-- TODO: replace # with the download address once a build is released -->
+    <a class="download" href="#">Download the game</a>
+    <p class="note">Desktop build coming soon.</p>
+  </section>
+
+  <section aria-label="Illustration and credits">
+    <figure style="margin:0">
+      <div class="plate">
+        <div class="scene" role="img" aria-label="The Adventurer facing a Crypt Slime on an isometric patch of grass and dirt">
+          <img src="img/grass.png" style="left:96px;top:20px;z-index:0" alt="">
+          <img src="img/grass.png" style="left:128px;top:36px;z-index:1" alt="">
+          <img src="img/grass.png" style="left:160px;top:52px;z-index:2" alt="">
+          <img src="img/dirt.png" style="left:192px;top:68px;z-index:3" alt="">
+          <img src="img/grass.png" style="left:64px;top:36px;z-index:1" alt="">
+          <img src="img/grass.png" style="left:96px;top:52px;z-index:2" alt="">
+          <img src="img/dirt.png" style="left:128px;top:68px;z-index:3" alt="">
+          <img src="img/dirt.png" style="left:160px;top:84px;z-index:4" alt="">
+          <img src="img/grass.png" style="left:32px;top:52px;z-index:2" alt="">
+          <img src="img/grass.png" style="left:64px;top:68px;z-index:3" alt="">
+          <img src="img/grass.png" style="left:96px;top:84px;z-index:4" alt="">
+          <img src="img/grass.png" style="left:128px;top:100px;z-index:5" alt="">
+          <img src="img/dirt.png" style="left:0;top:68px;z-index:3" alt="">
+          <img src="img/grass.png" style="left:32px;top:84px;z-index:4" alt="">
+          <img src="img/grass.png" style="left:64px;top:100px;z-index:5" alt="">
+          <img src="img/grass.png" style="left:96px;top:116px;z-index:6" alt="">
+          <img class="hero" src="img/adventurer.png" style="left:96px;top:30px" alt="">
+          <img class="slime" src="img/crypt-slime.png" style="left:161px;top:70px" alt="">
+        </div>
+      </div>
+      <figcaption class="cap">Fig. 1: The Adventurer meets a Crypt Slime on a generated stage.</figcaption>
+    </figure>
+
+    <h2>Who made it</h2>
+    <ul class="team">
+      <li>Joseph Murtha</li>
+      <li>Rocky Xiong</li>
+      <li>Nasrudin Olaad</li>
+    </ul>
+    <p>Built with Python and pygame. The source is on <a href="https://github.com/Uthjos/Project-Lapis-">GitHub</a>.</p>
+
+    <h2>Go deeper</h2>
+    <!-- TODO: replace # with the wiki address once it is hosted -->
+    <p>Items, enemies and stage rules will be written up on the <a href="#">Project Lapis wiki</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Online multiplayer and cloud saves are planned.</span>
+    <span>Project Lapis</span>
+  </div>
+</footer>
+</body>
+</html>
