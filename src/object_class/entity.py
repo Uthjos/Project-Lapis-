@@ -1,4 +1,5 @@
 from pygame import Rect
+from pygame import Vector2
 
 FOOT_RADIUS = 0.3   # half-sized of the feet footprint, in tiles
 
@@ -7,8 +8,9 @@ class Entity:
     def __init__(self, row=0.0, col=0.0, health=100):
         self.row = row  # position on the grid
         self.col = col  # position on the grid
-        self.x = 0
-        self.y = 0
+        self.velocity = Vector2(0, 0) # x= rows/second, y = cols/second
+        self.x = 0      # screen position
+        self.y = 0      # screen position
         self.health = health
         self.max_health = health
         self.hurtbox = Rect(0, 0, 32, 32)  # body: where this entity can be hit
@@ -84,11 +86,28 @@ class Entity:
         Movement is checked one grid axis at a time so the
         character can slide along tile edges.
         """
+        moved_row = moved_col = False
         if drow and self._can_stand(drow, 0):
             self.row += drow
+            moved_row = True
         if dcol and self._can_stand(0, dcol):
             self.col += dcol
+            moved_col = True
         self._sync_hitboxes()
+        return moved_row, moved_col
+
+    def apply_velocity(self, dt):
+        """
+        Move by velocity * dt (dt in seconds).
+        A blocked axis loses its velocity.
+        """
+        if not (self.velocity.x or self.velocity.y):
+            return
+        moved_row, moved_col = self.move_grid(self.velocity.x * dt, self.velocity.y * dt)
+        if not moved_row:
+            self.velocity.x = 0
+        if not moved_col:
+            self.velocity.y = 0
 
     def take_damage(self, damage):
         """apply damage to character"""

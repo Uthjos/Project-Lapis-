@@ -2,6 +2,7 @@ import math
 from pathlib import Path
 
 import pygame
+from pygame import Vector2
 
 from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
@@ -16,7 +17,7 @@ from src.scene_base import BaseScene
 from src.scenes import Scene
 from src.ui.inventory_ui import InventoryUI
 
-PLAYER_SPEED = 3
+PLAYER_SPEED = 3 # grid units per second
 ATTACK_DURATION = 2000
 FPS = 60
 DEBUG_OVERLAY = False
@@ -34,12 +35,14 @@ ACTIONS_DIR = Path(__file__).resolve().parent / "assets" / "actions"
 SLASH_ANGLES = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}
 
 # (key, (dx, dy)) in the order they are applied each frame.
+# Now with grid positions rather than pixel screen position
 MOVE_KEYS = [
-    (pygame.K_w, (0, -1)),
-    (pygame.K_s, (0, 1)),
-    (pygame.K_a, (-1, 0)),
-    (pygame.K_d, (1, 0)),
+    (pygame.K_w, (-1, -1), (0, -1)),   # up
+    (pygame.K_s, (1, 1), (0, 1)),      # down
+    (pygame.K_a, (1, -1), (-1, 0)),    # left
+    (pygame.K_d, (-1, 1), (1, 0)),     # right
 ]
+
 
 
 BACKGROUND_COLOR = (0, 0, 0)
@@ -204,7 +207,8 @@ class GameScene(BaseScene):
 
     def update(self, dt):
         if not self.frozen:
-            self._handle_movement()
+            seconds = min(dt, 50) / 1000 # convert ms to seconds
+            self._handle_movement(seconds)
             self._update_world()
             self.camera.follow(self.player.hurtbox) # make a rect the center of screen
 
@@ -267,22 +271,23 @@ class GameScene(BaseScene):
         return None
 
     # ---------- update helpers
-    def _handle_movement(self):
+    def _handle_movement(self, dt):
         """Move and turn the player from the WASD keys."""
         keys = pygame.key.get_pressed()
-        dx = dy = 0
-        for key, (kx, ky) in MOVE_KEYS:
+        drow = dcol = 0
+        for key, (kr, kc), facing in MOVE_KEYS:
             if keys[key]:
-                dx, dy = dx + kx, dy + ky
-                self.player.facing = (kx, ky)
-                if kx: self.facing_right = kx > 0
-        if dx or dy:
-            length = math.hypot(dx, dy)
-            drow,dcol = self.grid.screen_to_grid_delta(
-                dx / length * PLAYER_SPEED,
-                dy / length * PLAYER_SPEED,
-            )
-            self.player.move(drow, dcol)
+                drow += kr
+                dcol += kc
+                self.player.facing = facing
+                if facing[0]:
+                    self.facing_right = facing[0] > 0
+
+        length = math.hypot(drow, dcol)
+        if length:
+            # player now moves by delta time
+            step = PLAYER_SPEED * dt / length
+            self.player.move(drow * step, dcol * step)
 
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""

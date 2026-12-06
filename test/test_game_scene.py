@@ -463,24 +463,29 @@ def test_unrelated_event_returns_none(scene):
 
 
 # ----- update: movement
+DT_MS = 16
+STEP = PLAYER_SPEED * DT_MS / 1000  # grid units moved in one frame
+
+
 @pytest.mark.parametrize(
-    "pressed_key,dx,dy,facing",
+    "pressed_key,drow,dcol,facing",
     [
-        (pygame.K_w, 0, -PLAYER_SPEED, (0, -1)),
-        (pygame.K_s, 0, PLAYER_SPEED, (0, 1)),
-        (pygame.K_a, -PLAYER_SPEED, 0, (-1, 0)),
-        (pygame.K_d, PLAYER_SPEED, 0, (1, 0)),
+        (pygame.K_w, -1, -1, (0, -1)),
+        (pygame.K_s, 1, 1, (0, 1)),
+        (pygame.K_a, 1, -1, (-1, 0)),
+        (pygame.K_d, -1, 1, (1, 0)),
     ],
 )
-def test_update_moves_and_turns_player(scene, monkeypatch, pressed_key, dx, dy, facing):
+def test_update_moves_and_turns_player(scene, monkeypatch, pressed_key, drow, dcol, facing):
     scene.enemies = []
     press(monkeypatch, pressed_key)
-    x, y = scene.player.x, scene.player.y
+    row, col = scene.player.row, scene.player.col
+    s = STEP / math.sqrt(2)  # a single key splits the step across both grid axes
 
-    assert scene.update(16) is None
+    assert scene.update(DT_MS) is None
 
-    assert scene.player.x - x == pytest.approx(dx, abs=1e-6)
-    assert scene.player.y - y == pytest.approx(dy, abs=1e-6)
+    assert scene.player.row - row == pytest.approx(drow * s, abs=1e-9)
+    assert scene.player.col - col == pytest.approx(dcol * s, abs=1e-9)
     assert tuple(scene.player.facing) == facing
 
 
@@ -506,17 +511,46 @@ def test_vertical_movement_keeps_sprite_direction(scene, monkeypatch):
     assert scene.facing_right is False
 
 
-def test_diagonal_input_moves_both_axes_and_faces_last_key_applied(scene, monkeypatch):
+def test_diagonal_input_moves_along_one_grid_axis(scene, monkeypatch):
     scene.enemies = []
     press(monkeypatch, pygame.K_w, pygame.K_d)
-    x, y = scene.player.x, scene.player.y
+    row, col = scene.player.row, scene.player.col
 
-    scene.update(16)
+    scene.update(DT_MS)
 
-    d = PLAYER_SPEED / math.sqrt(2)   # input is normalised
-    assert scene.player.x - x == pytest.approx(d, abs=1e-6)
-    assert scene.player.y - y == pytest.approx(-d, abs=1e-6)
+    assert scene.player.row - row == pytest.approx(-STEP, abs=1e-9)  # W + D
+    assert scene.player.col - col == pytest.approx(0, abs=1e-9)
     assert tuple(scene.player.facing) == (1, 0)  # D is applied after W
+
+
+def test_opposite_keys_cancel(scene, monkeypatch):
+    scene.enemies = []
+    press(monkeypatch, pygame.K_a, pygame.K_d)
+    row, col = scene.player.row, scene.player.col
+
+    scene.update(DT_MS)
+
+    assert (scene.player.row, scene.player.col) == (row, col)
+
+
+def test_movement_scales_with_dt(scene, monkeypatch):
+    scene.enemies = []
+    press(monkeypatch, pygame.K_d)
+    col = scene.player.col
+
+    scene.update(2 * DT_MS)  # twice the frame time, twice the distance
+
+    assert scene.player.col - col == pytest.approx(2 * STEP / math.sqrt(2), abs=1e-9)
+
+
+def test_huge_dt_is_clamped(scene, monkeypatch):
+    scene.enemies = []
+    press(monkeypatch, pygame.K_d)
+    col = scene.player.col
+
+    scene.update(5000)  # a lag spike
+
+    assert scene.player.col - col == pytest.approx(PLAYER_SPEED * 0.05 / math.sqrt(2), abs=1e-9)
 
 
 def test_update_does_nothing_while_frozen(scene, monkeypatch):
