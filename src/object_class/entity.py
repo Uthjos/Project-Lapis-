@@ -1,5 +1,4 @@
-from pygame import Rect
-from pygame import Vector2
+from pygame import Rect, Vector2
 
 FOOT_RADIUS = 0.3   # half-sized of the feet footprint, in tiles
 
