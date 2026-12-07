@@ -74,10 +74,12 @@ class Character(Entity):
         self.equipped_item = item
         return True
 
-    def attack(self, targets, now):
+    def attack(self, targets, now, facing):
         weapon = self.equipped_item
         if not isinstance(weapon, Weapon) or not weapon.use(now):
             return []
+
+        self.facing = facing
 
         self.last_attack_time = now
         self.action = Action.ATTACK

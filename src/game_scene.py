@@ -15,6 +15,7 @@ from src.pause_menu import PauseAction, PauseMenu
 from src.scene_base import BaseScene
 from src.scenes import Scene
 from src.ui.inventory_ui import InventoryUI
+from src.ux.attack_mapping import MouseTarget
 
 PLAYER_SPEED = 3
 ATTACK_DURATION = 2000
@@ -175,6 +176,9 @@ class GameScene(BaseScene):
         self.camera = Camera(*screen_size, self.grid.map_w, self.grid.map_h)
         self.camera.follow(self.player.hurtbox)
 
+        # attack being held or not
+        self.attack_held = False
+
         # reimplementation of debug
         self.debug = DEBUG_OVERLAY
         self.debug_font = pygame.font.Font(None, 20)
@@ -187,13 +191,14 @@ class GameScene(BaseScene):
     # ---------- BaseScene hooks
     def begin_frame(self, dt):
         if self.frozen:
+            self.attack_held = False
             self.paused_ms += dt
         self.now = pygame.time.get_ticks() - self.paused_ms
 
     def handle_event(self, event):
         if event.type == pygame.QUIT:
             return Scene.QUIT
-        if _is_key(event, pygame.K_F3):
+        elif _is_key(event, pygame.K_F3):
             self.debug = not self.debug
         elif _is_key(event, pygame.K_ESCAPE):
             self._handle_escape()
@@ -205,6 +210,10 @@ class GameScene(BaseScene):
             self.camera.change_zoom(1.1 ** event.y)
         elif self.inventory_open:
             self.inventory_ui.handle_event(event, self.screen.get_size())
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            self.attack_held = True
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.attack_held = False
         return None
 
     def update(self, dt):
@@ -296,10 +305,11 @@ class GameScene(BaseScene):
                 drow += kr
                 dcol += kc
 
-                self.player.facing = facing
+                if not self.attack_held:
+                    self.player.facing = facing
 
-                if facing[0] != 0:
-                    self.facing_right = facing[0] > 0
+                    if facing[0] != 0:
+                        self.facing_right = facing[0] > 0
 
         if drow == 0 and dcol == 0:
             return False
@@ -315,13 +325,36 @@ class GameScene(BaseScene):
             dcol * PLAYER_SPEED * dt
         )
 
+    def _handle_mouse_attack(self):
+        mouse_target = MouseTarget.from_screen(
+            screen_pos=pygame.mouse.get_pos(),
+            camera=self.camera,
+            grid=self.grid,
+        )
+
+        # the aim method will return a SpriteDirection and a aim_result tuple
+        # so (SriteDirection.S, (0, 1))
+        aim_result = mouse_target.aim(
+            row=self.player.row,
+            col=self.player.col,
+        )
+
+        if aim_result is None:
+            return
+
+        _, facing = aim_result
+
+        self.player.attack(self.enemies, self.now, facing)
+
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
-        if pygame.key.get_pressed()[pygame.K_SPACE]:
-            self.player.attack(self.enemies, self.now)
+        if self.attack_held:
+            self._handle_mouse_attack()
+
         for enemy in self.enemies:
             enemy.update(self.player, self.now)
         self.enemies = [e for e in self.enemies if not e.removable]
+
 
     # ---------- draw helpers
     def _draw_characters(self, surface, cam):
