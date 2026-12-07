@@ -1,5 +1,6 @@
 import math
 
+import pytest
 from grid_helpers import FlatGrid, place
 
 from src.animation.animation_stack import Action, SpriteDirection
@@ -78,7 +79,7 @@ def test_attack_without_weapon_does_nothing():
     player = Character()
     target = place(Entity(), 40, 0)
 
-    assert player.attack([target], 0) == []
+    assert player.attack([target], 0, (1, 0)) == []
     assert target.health == 100
 
 
@@ -89,14 +90,14 @@ def test_attack_with_non_weapon_item_does_nothing():
     player.equip_item(item)
     target = place(Entity(), 40, 0)
 
-    assert player.attack([target], 0) == []
+    assert player.attack([target], 0, (1, 0)) == []
 
 
 def test_attack_damages_target_in_front():
     player, sword = make_armed_character()
     target = place(Entity(), 50, 0)
 
-    hits = player.attack([target], 0)
+    hits = player.attack([target], 0, (1, 0))
 
     assert hits == [target]
     assert target.health == 100 - sword.damage
@@ -107,7 +108,7 @@ def test_attack_misses_target_behind():
     player, _ = make_armed_character()
     target = place(Entity(), -50, 0)
 
-    assert player.attack([target], 0) == []
+    assert player.attack([target], 0, (1, 0)) == []
     assert target.health == 100
 
 
@@ -115,8 +116,8 @@ def test_attack_respects_weapon_cooldown():
     player, _ = make_armed_character()
     target = place(Entity(), 50, 0)
 
-    player.attack([target], 0)
-    assert player.attack([target], 100) == []
+    player.attack([target], 0, (1, 0))
+    assert player.attack([target], 100, (1, 0)) == []
     assert target.health == 90
 
 
@@ -125,5 +126,61 @@ def test_attack_skips_dead_targets_and_self():
     dead = place(Entity(), 50, 0)
     dead.take_damage(999)
 
-    assert player.attack([dead, player], 0) == []
+    assert player.attack([dead, player], 0, (1, 0)) == []
     assert player.health == 100
+
+
+# ---------- attacks use the facing they are given ----------
+# (player at the origin, sword range 40: the hit box sits 40 px out in the faced direction)
+DIRECTIONS = [
+    ((1, 0), (50, 0)),
+    ((-1, 0), (-50, 0)),
+    ((0, 1), (0, 50)),
+    ((0, -1), (0, -50)),
+]
+
+
+@pytest.mark.parametrize("facing,target_at", DIRECTIONS)
+def test_attack_hits_target_in_the_faced_direction(facing, target_at):
+    player, sword = make_armed_character()
+    target = place(Entity(), *target_at)
+
+    hits = player.attack([target], 0, facing)
+
+    assert hits == [target]
+    assert target.health == 100 - sword.damage
+
+
+@pytest.mark.parametrize("facing,target_at", DIRECTIONS)
+def test_attack_misses_target_in_the_opposite_direction(facing, target_at):
+    player, _ = make_armed_character()
+    target = place(Entity(), *target_at)
+    opposite = (-facing[0], -facing[1])
+
+    assert player.attack([target], 0, opposite) == []
+    assert target.health == 100
+
+
+def test_attack_sets_the_facing():
+    player, _ = make_armed_character()
+
+    player.attack([], 0, (0, 1))
+
+    assert player.facing == (0, 1)
+
+
+def test_attack_without_weapon_keeps_the_facing():
+    player = Character()
+
+    player.attack([], 0, (0, 1))
+
+    assert player.facing == (1, 0)
+
+
+def test_attack_on_cooldown_keeps_the_facing():
+    player, _ = make_armed_character()
+    player.attack([], 0, (0, 1))
+
+    player.attack([], 100, (-1, 0))  # still cooling down
+
+    assert player.facing == (0, 1)

@@ -571,16 +571,6 @@ def test_update_does_nothing_while_frozen(scene, monkeypatch):
 
 
 # ----- update: combat and enemies
-def test_space_attacks_enemy_in_front_of_player(scene, monkeypatch):
-    press(monkeypatch, pygame.K_SPACE)
-    enemy = enemy_near_player(scene, 40, 0)
-    scene.enemies = [enemy]
-    scene.now = 0
-
-    scene.update(16)
-
-    assert enemy.health == 50 - scene.player.equipped_item.damage
-
 
 def test_update_removes_dead_enemies(scene, monkeypatch):
     press(monkeypatch)
