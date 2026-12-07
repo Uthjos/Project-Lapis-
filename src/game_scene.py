@@ -15,6 +15,7 @@ from src.pause_menu import PauseAction, PauseMenu
 from src.scene_base import BaseScene
 from src.scenes import Scene
 from src.ui.inventory_ui import InventoryUI
+from src.ux.attack_mapping import MouseTarget
 
 PLAYER_SPEED = 3
 ATTACK_DURATION = 2000
@@ -36,18 +37,25 @@ SLASH_FILE = "test_slash_reference.png"  # slash image inside ACTIONS_DIR; renam
 SLASH_ANGLES = {(1, 0): 0, (0, -1): 90, (-1, 0): 180, (0, 1): 270}
 
 # (key, (dx, dy)) in the order they are applied each frame.
+# Now with grid positions rather than pixel screen position
 MOVE_KEYS = [
-    (pygame.K_w, (0, -1)),
-    (pygame.K_s, (0, 1)),
-    (pygame.K_a, (-1, 0)),
-    (pygame.K_d, (1, 0)),
+    (pygame.K_w, (-1, -1), (0, -1)),   # up
+    (pygame.K_s, (1, 1), (0, 1)),      # down
+    (pygame.K_a, (1, -1), (-1, 0)),    # left
+    (pygame.K_d, (-1, 1), (1, 0)),     # right
 ]
+
+
+MAX_SPEED = 180      # px/s  (your old 3 px/frame at 60 FPS)
+ACCEL = 1200         # px/s² while a key is held
+FRICTION = 1600      # px/s² when no key is held
 
 
 BACKGROUND_COLOR = (0, 0, 0)
 TILE_SCALE = 3
 
-# Stage size in tiles. The camera follows the player, so the stage can be larger than the window.
+# Stage size in tiles. There is no camera yet, so the whole stage must fit on screen:
+# at TILE_SCALE 3 a 1280x720 window holds rows + cols <= 26 (12x12 is 1152x624 px).
 STAGE_ROWS = 32
 STAGE_COLS = 32
 
@@ -168,6 +176,9 @@ class GameScene(BaseScene):
         self.camera = Camera(*screen_size, self.grid.map_w, self.grid.map_h)
         self.camera.follow(self.player.hurtbox)
 
+        # attack being held or not
+        self.attack_held = False
+
         # reimplementation of debug
         self.debug = DEBUG_OVERLAY
         self.debug_font = pygame.font.Font(None, 20)
@@ -180,13 +191,14 @@ class GameScene(BaseScene):
     # ---------- BaseScene hooks
     def begin_frame(self, dt):
         if self.frozen:
+            self.attack_held = False
             self.paused_ms += dt
         self.now = pygame.time.get_ticks() - self.paused_ms
 
     def handle_event(self, event):
         if event.type == pygame.QUIT:
             return Scene.QUIT
-        if _is_key(event, pygame.K_F3):
+        elif _is_key(event, pygame.K_F3):
             self.debug = not self.debug
         elif _is_key(event, pygame.K_ESCAPE):
             self._handle_escape()
@@ -198,14 +210,28 @@ class GameScene(BaseScene):
             self.camera.change_zoom(1.1 ** event.y)
         elif self.inventory_open:
             self.inventory_ui.handle_event(event, self.screen.get_size())
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            self.attack_held = True
+        elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self.attack_held = False
         return None
 
     def update(self, dt):
         if not self.frozen:
-            moving = self._handle_movement()
-            self.player.update(moving, dt)  # idle/run/attack animation
+            dt_ms = min(max(dt, 0), 50)
+            dt_seconds = dt_ms / 1000.0
+
+            # Process movement once, using grid coordinates.
+            moving = self._handle_movement(dt_seconds)
+
+            # Update animation using milliseconds.
+            self.player.update(moving, dt_ms)
+
+            # Update enemies, objects, and other world systems.
             self._update_world()
-            self.camera.follow(self.player.hurtbox) # make a rect the center of screen
+
+            # Camera follows the player's pixel-space hurtbox.
+            self.camera.follow(self.player.hurtbox)
 
     def draw(self):
         cam = self.camera
@@ -266,30 +292,69 @@ class GameScene(BaseScene):
         return None
 
     # ---------- update helpers
-    def _handle_movement(self):
-        """Move and turn the player from the WASD keys. True if any key was held."""
+    def _handle_movement(self, dt):
+        """Move and turn the player using WASD in isometric grid coordinates."""
+
         keys = pygame.key.get_pressed()
-        dx = dy = 0
-        for key, (kx, ky) in MOVE_KEYS:
+
+        drow = 0
+        dcol = 0
+
+        for key, (kr, kc), facing in MOVE_KEYS:
             if keys[key]:
-                dx, dy = dx + kx, dy + ky
-                self.player.facing = (kx, ky)
-        if dx or dy:
-            length = math.hypot(dx, dy)
-            drow, dcol = self.grid.screen_to_grid_delta(
-                dx / length * PLAYER_SPEED,
-                dy / length * PLAYER_SPEED,
-            )
-            self.player.move_grid(drow, dcol)
-        return bool(dx or dy)
+                drow += kr
+                dcol += kc
+
+                if not self.attack_held:
+                    self.player.facing = facing
+
+                    if facing[0] != 0:
+                        self.facing_right = facing[0] > 0
+
+        if drow == 0 and dcol == 0:
+            return False
+
+        # Normalize diagonal movement.
+        length = math.hypot(drow, dcol)
+        drow /= length
+        dcol /= length
+
+        # PLAYER_SPEED is measured in grid tiles per second.
+        return self.player.move(
+            drow * PLAYER_SPEED * dt,
+            dcol * PLAYER_SPEED * dt
+        )
+
+    def _handle_mouse_attack(self):
+        mouse_target = MouseTarget.from_screen(
+            screen_pos=pygame.mouse.get_pos(),
+            camera=self.camera,
+            grid=self.grid,
+        )
+
+        # the aim method will return a SpriteDirection and a aim_result tuple
+        # so (SriteDirection.S, (0, 1))
+        aim_result = mouse_target.aim(
+            row=self.player.row,
+            col=self.player.col,
+        )
+
+        if aim_result is None:
+            return
+
+        _, facing = aim_result
+
+        self.player.attack(self.enemies, self.now, facing)
 
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
-        if pygame.key.get_pressed()[pygame.K_SPACE]:
-            self.player.attack(self.enemies, self.now)
+        if self.attack_held:
+            self._handle_mouse_attack()
+
         for enemy in self.enemies:
             enemy.update(self.player, self.now)
         self.enemies = [e for e in self.enemies if not e.removable]
+
 
     # ---------- draw helpers
     def _draw_characters(self, surface, cam):

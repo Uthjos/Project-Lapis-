@@ -80,7 +80,7 @@ class IsoGrid:
     # ---------- coordinate conversion from screen to IsoGrid ----------
     def grid_to_world(self, row, col):
         """
-        Convert an isometric grid oordinate (row, col) into pixel position in game world
+        Convert an isometric grid coordinate (row, col) into pixel position in game world
         Also handles Fractional grid coordinates
         """
 

@@ -2,6 +2,7 @@ import math
 from enum import Enum, auto
 
 import pygame
+from pygame import Vector2
 
 from src.object_class.entity import Entity
 
@@ -59,19 +60,27 @@ class Enemy(Entity):
         if self.state == EnemyState.DEAD:
             return
         super().take_damage(damage)
+        self.velocity.update(0, 0)  # a hit stops the enemy's movement basically stagger
         if not self.is_alive():
             self._set_state(EnemyState.DEAD, self._now)
         elif self.hurt_ms > 0:
             self._set_state(EnemyState.HURT, self._now)
 
     def draw(self, surface, offset=(0, 0)):
-        """Fallback so a plain Enemy is visible; subclasses draw their sprites."""
-        pygame.draw.rect(surface, (200, 50, 50), self.hurtbox.move(*offset), width=2)
+        pygame.draw.rect(
+            surface,
+            (200, 50, 50),
+            self.hurtbox.move(*offset),
+            width=2
+        )
 
     # Enemy AI
     def update(self, player, now):
-        self._now = now
+        prev, self._now = self._now, now
+        dt = min(max(now - prev, 0), 50) / 1000
+
         if not self.is_alive():
+            self.velocity.update(0, 0)
             return
 
         dist = self._distance_to(player)
@@ -79,6 +88,8 @@ class Enemy(Entity):
         if self.state == EnemyState.IDLE:
             if dist <= self.aggro_range:
                 self._set_state(EnemyState.CHASE, now)
+
+
 
         elif self.state == EnemyState.CHASE:
             if dist > self.aggro_range * 1.5:  # lose interest (leash)
@@ -108,6 +119,10 @@ class Enemy(Entity):
         ):
             self._set_state(EnemyState.CHASE, now)
 
+        if self.state != EnemyState.CHASE:
+            self.velocity.update(0, 0)  # only chasing enemies move
+        self.apply_velocity(dt)
+
     def _set_state(self, state, now):
         self.state = state
         self.state_start = now
@@ -119,13 +134,7 @@ class Enemy(Entity):
 
     # ---------- movement ----------
     def _step_toward(self, target):
-        if self.collision_map is None:
-            return
-        ex, ey = self.hurtbox.center
-        tx, ty = target.hurtbox.center
-        dx, dy = tx - ex, ty - ey
-        length = math.hypot(dx, dy) or 1
-        drow, dcol = self.collision_map.screen_to_grid_delta(
-            dx / length * self.speed, dy / length * self.speed
-        )
-        self.move_grid(drow, dcol)
+        """move towards the player on the iso-grid plane"""
+        direction = Vector2(target.row - self.row, target.col - self.col)
+        if direction.length_squared():
+            self.velocity = direction.normalize() * self.speed  # tiles per second

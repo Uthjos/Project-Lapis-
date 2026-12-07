@@ -48,7 +48,7 @@ def test_run_follows_facing(player):
 
 
 def test_attack_plays_through_then_returns_to_idle(player):
-    player.attack([], now=0)
+    player.attack([], now=0, facing=(1, 0))
     assert player.action == Action.ATTACK
     assert player.anim.animation is Character.animations["attack1", "right"]
 
@@ -62,10 +62,10 @@ def test_attack_plays_through_then_returns_to_idle(player):
 
 
 def test_attacks_alternate_between_sheets(player):
-    player.attack([], now=0)
+    player.attack([], now=0, facing=(1, 0))
     assert player.anim.animation is Character.animations["attack1", "right"]
 
-    player.attack([], now=5000)  # past the weapon cooldown
+    player.attack([], now=5000, facing=(1, 0))  # past the weapon cooldown
     assert player.anim.animation is Character.animations["attack2", "right"]
 
 
@@ -77,3 +77,33 @@ def test_draw_puts_feet_on_the_body_bottom(player):
     bbox = surface.get_bounding_rect()
     assert abs(bbox.bottom - (player.y + 32)) <= 1
     assert abs(bbox.centerx - (player.x + 16)) <= 2
+
+
+@pytest.mark.parametrize(
+    "facing,direction",
+    [((1, 0), "right"), ((-1, 0), "left"), ((0, 1), "down"), ((0, -1), "up")],
+)
+def test_attack_plays_in_the_aimed_direction(player, facing, direction):
+    player.attack([], now=0, facing=facing)
+
+    assert player.facing == facing
+    assert player.anim.animation is Character.animations["attack1", direction]
+
+
+def test_idle_after_a_swing_keeps_the_aimed_direction(player):
+    player.attack([], now=0, facing=(0, -1))
+
+    player.update(moving=False, dt=Character.animations["attack1", "up"].total_ms)
+    player.update(moving=False, dt=0)
+
+    assert player.action == Action.IDLE
+    assert player.anim.animation is Character.animations["idle", "up"]
+
+
+def test_failed_attack_does_not_turn_the_character(player):
+    player.attack([], now=0, facing=(1, 0))
+
+    player.attack([], now=100, facing=(0, 1))  # on cooldown
+
+    assert player.facing == (1, 0)
+    assert player.anim.animation is Character.animations["attack1", "right"]

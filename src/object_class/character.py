@@ -61,7 +61,8 @@ class Character(Entity):
 
     def move(self, drow, dcol):
         """Move by (drow, dcol) grid tiles, one axis at a time so the character slides along walls."""
-        self.move_grid(drow, dcol)
+        moved_row, moved_col = self.move_grid(drow, dcol)
+        return moved_row or moved_col
 
     def update_state(self, action, direction):
         self.direction = direction
@@ -73,10 +74,12 @@ class Character(Entity):
         self.equipped_item = item
         return True
 
-    def attack(self, targets, now):
+    def attack(self, targets, now, facing):
         weapon = self.equipped_item
         if not isinstance(weapon, Weapon) or not weapon.use(now):
             return []
+
+        self.facing = facing
 
         self.last_attack_time = now
         self.action = Action.ATTACK
@@ -105,20 +108,36 @@ class Character(Entity):
     def update(self, moving, dt):
         """Pick idle/run unless mid-swing, then advance the animation by dt ms."""
         if not self.attacking:
-            self.action = Action.RUN if moving else Action.IDLE
-            self._play(self.action.value)  # "idle" / "run"
+            new_action = Action.RUN if moving else Action.IDLE
+            self.action = new_action
+
+            direction = self.DIRECTIONS.get(tuple(self.facing))
+            animation_key = (new_action.value, direction)
+
+            if animation_key != getattr(self, "_current_animation", None):
+                self._play(new_action.value)
+
         if self.anim:
             self.anim.update(dt)
 
     def _play(self, name, restart=False):
         """Play a sheet in the current facing. No-op if assets aren't loaded."""
-        animation = self.animations.get((name, self.DIRECTIONS.get(tuple(self.facing))))
+        direction = self.DIRECTIONS.get(tuple(self.facing))
+
+        if direction is None:
+            return
+
+        animation = self.animations.get((name, direction))
+
         if animation is None:
             return
+
         if self.anim is None:
             self.anim = AnimationPlayer(animation)
         else:
             self.anim.play(animation, restart)
+
+        self._current_animation = (name, direction)
 
     # ---------- drawing
     def draw(self, surface, offset=(0, 0)):

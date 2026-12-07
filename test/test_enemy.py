@@ -1,3 +1,4 @@
+import pytest
 from grid_helpers import FlatGrid, place
 
 from src.object_class.character import Character
@@ -40,26 +41,49 @@ def test_idle_enemy_aggros_when_player_close():
 
 
 def test_chasing_enemy_moves_toward_player():
-    enemy = make_enemy(speed=1.5)
+    enemy = make_enemy(speed=1.5)  # grid units per second
     player = make_player(200)
 
-    enemy.update(player, 0)  # IDLE -> CHASE
-    enemy.update(player, 1)  # step toward player
+    enemy.update(player, 0)   # IDLE -> CHASE
+    enemy.update(player, 50)  # chase for 50 ms
 
-    assert enemy.col > 0
+    assert enemy.col == pytest.approx(1.5 * 0.05)
+    assert enemy.row == 0
     assert enemy.x > 0
     assert enemy.y == 0
 
 
 def test_chasing_enemy_stops_at_blocked_tiles():
     enemy = make_enemy(speed=1.5)
-    enemy.set_collision_map(FlatGrid(walkable=lambda row, col: col < 0.5))
+    # The footprint reaches 0.3 tiles out, so a 0.075 step would push a corner to 0.375.
+    enemy.set_collision_map(FlatGrid(walkable=lambda row, col: col < 0.35))
     player = make_player(200)
 
     enemy.update(player, 0)
-    enemy.update(player, 1)
+    enemy.update(player, 50)
 
     assert enemy.col == 0
+    assert enemy.velocity.y == 0  # a blocked axis loses its velocity
+
+
+def test_enemy_stops_moving_when_not_chasing():
+    enemy = make_enemy()
+    enemy.velocity.update(1, 1)
+    enemy.state = EnemyState.COOLDOWN
+
+    enemy.update(make_player(30), 10)
+
+    assert (enemy.velocity.x, enemy.velocity.y) == (0, 0)
+
+
+def test_huge_time_gap_is_clamped():
+    enemy = make_enemy(speed=1.5)
+    player = make_player(200)
+
+    enemy.update(player, 0)
+    enemy.update(player, 5000)  # a lag spike must not teleport the enemy
+
+    assert enemy.col == pytest.approx(1.5 * 0.05)
 
 
 def test_chasing_enemy_leashes_back_to_idle():

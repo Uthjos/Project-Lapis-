@@ -94,6 +94,8 @@ class Slime(Enemy):
         """Only advance while airborne, so the slime hops instead of gliding."""
         if self.anim.index in self.HOP_AIR_FRAMES:
             super()._step_toward(target)
+        else:
+            self.velocity.update(0, 0)
 
     def update(self, player, now):
         dt = 0 if self._last_now is None else min(now - self._last_now, 100)

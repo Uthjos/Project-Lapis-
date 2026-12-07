@@ -1,12 +1,21 @@
-from pygame import Rect
+from pygame import Rect, Vector2
 
 FOOT_RADIUS = 0.3   # half-sized of the feet footprint, in tiles
+
+def approach(velocity, target, rate, dt):
+    """Move velocity toward target by at most rate * dt."""
+    diff = target - velocity
+    step = rate * dt
+    if diff.length() <= step:
+        return Vector2(target)
+    return velocity + diff.normalize() * step
 
 class Entity:
     """Entity class."""
     def __init__(self, row=0.0, col=0.0, health=100):
         self.row = row  # position on the grid
         self.col = col  # position on the grid
+        self.velocity = Vector2(0, 0) # iso grid position per second
         self.x = 0
         self.y = 0
         self.health = health
@@ -46,35 +55,20 @@ class Entity:
         # Now only used for draw order/debug
         self.movement_hitbox.midbottom = (self.x + 16, self.y + 32)
 
-
-
     def _can_stand(self, drow, dcol):
         """
-        Check whether the character  can move to a particular grid position.
+        Check whether the character can stand at its position shifted by (drow, dcol).
 
-        Returns True if the character's feet hitbox is entirely on walkable ground.
+        Returns True if all four corners of the feet footprint are on walkable tiles.
         """
         if self.collision_map is None:
             return True
 
-        # Calculate the character's potential new grid position.
-        # drow = change in row.
-        # dcol = change in column.
-        # FOOT_RADIUS = distance from the character's center
-        # used to check the surrounding ground.
-        r, c, k = self.row + drow, self.col + dcol, FOOT_RADIUS
-
-        # Check all four corners of the character's feet area.
-        #
-        # The loops test:
-        # (-k, -k), (-k, k), (k, -k), (k, k)
-        #
-        # Every checked position must contain a walkable tile.
-        # all() returns True only if every position passes the check.
+        r, c = self.row + drow, self.col + dcol
         return all(
             self.collision_map.is_walkable_grid(r + i, c + j)
-            for i in (-k, k)
-            for j in (-k, k)
+            for i in (-FOOT_RADIUS, FOOT_RADIUS)
+            for j in (-FOOT_RADIUS, FOOT_RADIUS)
         )
 
     def move_grid(self, drow, dcol):
@@ -84,11 +78,32 @@ class Entity:
         Movement is checked one grid axis at a time so the
         character can slide along tile edges.
         """
+        moved_row = moved_col = False
         if drow and self._can_stand(drow, 0):
             self.row += drow
+            moved_row = True
         if dcol and self._can_stand(0, dcol):
             self.col += dcol
+            moved_col = True
         self._sync_hitboxes()
+        return moved_row, moved_col
+
+    def apply_velocity(self, dt):
+        """Apply velocity over time and stop movement on blocked axes."""
+
+        if dt <= 0:
+            return
+
+        row_delta = self.velocity.x * dt
+        col_delta = self.velocity.y * dt
+
+        moved_row, moved_col = self.move_grid(row_delta, col_delta)
+
+        if not moved_row:
+            self.velocity.x = 0
+
+        if not moved_col:
+            self.velocity.y = 0
 
     def take_damage(self, damage):
         """apply damage to character"""
