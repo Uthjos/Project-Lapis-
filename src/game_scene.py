@@ -1,6 +1,6 @@
 import math
 from pathlib import Path
-
+from src.audio_manager import AudioManager
 import pygame
 
 from src.camera.camera import Camera
@@ -139,8 +139,11 @@ class GameScene(BaseScene):
 
     FPS = FPS
 
-    def __init__(self, screen, seed=None):
+    def __init__(self, screen, seed=None, audio=None):
         super().__init__(screen)
+        self.audio = audio
+        self.footstep_timer = 0
+        self.footstep_interval = 350
         screen_size = screen.get_size()
 
         # Load assets.
@@ -223,6 +226,7 @@ class GameScene(BaseScene):
 
             # Process movement once, using grid coordinates.
             moving = self._handle_movement(dt_seconds)
+            self._handle_footsteps(moving, dt_ms)
 
             # Update animation using milliseconds.
             self.player.update(moving, dt_ms)
@@ -291,6 +295,19 @@ class GameScene(BaseScene):
             return Scene.QUIT
         return None
 
+    def _handle_footsteps(self, moving, dt_ms):
+        if self.audio is None:
+            return
+
+        if moving:
+            self.footstep_timer += dt_ms
+
+            if self.footstep_timer >= self.footstep_interval:
+                self.audio.play_sound("footstep")
+                self.footstep_timer = 0
+        else:
+            self.footstep_timer = 0
+
     # ---------- update helpers
     def _handle_movement(self, dt):
         """Move and turn the player using WASD in isometric grid coordinates."""
@@ -343,8 +360,11 @@ class GameScene(BaseScene):
             return
 
         _, facing = aim_result
-
+        previous_attack_time = self.player.last_attack_time
         self.player.attack(self.enemies, self.now, facing)
+        if self.player.last_attack_time != previous_attack_time:
+            if self.audio is not None:
+                self.audio.play_sound("sword_attack")
 
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
@@ -492,4 +512,14 @@ class GameScene(BaseScene):
 
 def main_game(screen):
     """Scene entry point used by main.py."""
-    return GameScene(screen).run()
+    audio = AudioManager()
+    audio.load_sound("sword_attack", "sword_attack.ogg")
+
+    return GameScene(screen, audio=audio).run()
+def main_game(screen):
+    """Scene entry point used by main.py."""
+    audio = AudioManager()
+    audio.load_sound("sword_attack", "sword_attack.ogg")
+    audio.load_sound("footstep", "footstep.ogg")
+
+    return GameScene(screen, audio=audio).run()
