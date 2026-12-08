@@ -7,6 +7,7 @@ class EntityStat:
     """ Entity Stat class """
     def __init__(
             self,
+            level: int = 1,
             base_health: int = 100,
             base_speed: int = 3,
             base_mana: int = 100,
@@ -14,8 +15,21 @@ class EntityStat:
             base_matk: int = 30,
             base_equip_load:float = 20.0,
 
+            stats=None,
+
+            available_point: int = 0,
+
     ):
-        self.level = 1
+        if stats is None:
+            stats = {
+                "strength": 1,
+                "agility": 1,
+                "intelligence": 1,
+                "vigor": 1,
+                "endurance": 1,
+            }
+
+        self.level = level
 
         self.base_health = base_health
         self.base_speed = base_speed     # Note that this is tiles per seconds
@@ -33,15 +47,9 @@ class EntityStat:
         self.affect_atk = 0
         self.affect_matk = 0
 
-        self.stats = {
-            "strength": 1,
-            "agility": 1,
-            "intelligence": 1,
-            "vigor": 1,
-            "endurance": 1,
-        }
+        self.stats = stats
 
-        self.available_point = 0
+        self.available_point = available_point
 
     def level_up(self):
         self.level += 1
@@ -90,3 +98,35 @@ class EntityStat:
         self.current_load = 0.0
         for item in equipment:
             self.current_load += item.weight
+
+    def to_dict(self):
+        """usage for exporting stats for a save file"""
+        return {
+            "level": self.level,
+            "base_health": self.base_health,
+            "base_speed": self.base_speed,
+            "base_mana": self.base_mana,
+            "base_atk": self.base_atk,
+            "base_matk": self.base_matk,
+            "base_equip_load": self.base_equip_load,
+
+            "stats": self.stats,
+
+            "available_point": self.available_point,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict):
+        """when loading a save file from JSON"""
+        stats = cls(
+            level=data["level"],
+            base_health=data["base_health"],
+            base_speed=data["base_speed"],
+            base_mana=data["base_mana"],
+            base_atk=data["base_atk"],
+            base_matk=data["base_matk"],
+            base_equip_load=data["base_equip_load"],
+            stats=data["stats"],
+
+            available_point=data["available_point"],
+        )
