@@ -7,8 +7,8 @@ from src.animation.animation_stack import Action, SpriteDirection
 from src.animation.sprite_animation import Animation, AnimationPlayer, load_strip
 from src.object_class.entity import Entity
 from src.object_class.inventory import Inventory
-from src.object_class.weapon import Weapon
 from src.object_class.stats import EntityStat
+from src.object_class.weapon import Weapon
 
 
 class Character(Entity):
@@ -34,7 +34,7 @@ class Character(Entity):
         (1, 0): "right",
     }
 
-    BASE_STATS = {
+    BASE_STATS: ClassVar[dict[str, float | int]] = {
         "base_level": 1,
         "base_health": 100,
         "base_mana": 100,

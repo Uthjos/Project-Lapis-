@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pygame
 
-from src.ux.audio_manager import AudioManager
 from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
@@ -17,6 +16,7 @@ from src.scene_base import BaseScene
 from src.scenes import Scene
 from src.ui.inventory_ui import InventoryUI
 from src.ux.attack_mapping import MouseTarget
+from src.ux.audio_manager import AudioManager
 from src.ux.zones import AreaZone
 
 PLAYER_SPEED = 3
