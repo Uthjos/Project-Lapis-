@@ -12,7 +12,7 @@ class AudioManager:
 
         self.sounds = {}
         self.audio_directory = (
-            Path(__file__).resolve().parent / "assets" / "audio"
+            Path(__file__).resolve().parent.parent / "assets" / "audio"
         )
 
     def load_sound(self, name, filename):
