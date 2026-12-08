@@ -1,5 +1,7 @@
 from pygame import Rect, Vector2
 
+from src.object_class.stats import EntityStat
+
 FOOT_RADIUS = 0.3   # half-sized of the feet footprint, in tiles
 
 def approach(velocity, target, rate, dt):
@@ -20,6 +22,7 @@ class Entity:
         self.y = 0
         self.health = health
         self.max_health = health
+        self.stat: EntityStat | None = None
         self.hurtbox = Rect(0, 0, 32, 32)  # body: where this entity can be hit
         self.movement_hitbox = Rect(0, 0, 32, 16)  # feet: used for terrain collision
         self.collision_map = None

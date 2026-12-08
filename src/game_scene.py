@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pygame
 
-from src.audio_manager import AudioManager
 from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
@@ -18,8 +17,14 @@ from src.scenes import Scene
 from src.settings_config import SETTINGS_PATH
 from src.ui.inventory_ui import InventoryUI
 from src.ux.attack_mapping import MouseTarget
+from src.ux.audio_manager import AudioManager
+from src.ux.zones import AreaZone
 
 PLAYER_SPEED = 3
+FIREBALL_COOLDOWN_MS = 3000
+FIREBALL_RADIUS = 1
+FIREBALL_SPREAD = 1
+FIREBALL_COLOR = (255, 110, 20)
 ATTACK_DURATION = 2000
 FPS = 60
 DEBUG_OVERLAY = False
@@ -169,7 +174,7 @@ class GameScene(BaseScene):
         )
         self.enemies = generate_enemies(self.grid, slime_tiles)
         self.inventory_ui = InventoryUI(self.player.inventory, self.player)
-        self.pause_menu = PauseMenu(audio=self.audio)
+        self.pause_menu = PauseMenu()
         self.inventory_open = False
         self.pause_open = False
 
@@ -183,6 +188,10 @@ class GameScene(BaseScene):
 
         # attack being held or not
         self.attack_held = False
+
+        # lingering spell areas (fireball)
+        self.zones = []
+        self.last_fireball = -FIREBALL_COOLDOWN_MS
 
         # reimplementation of debug
         self.debug = DEBUG_OVERLAY
@@ -216,6 +225,8 @@ class GameScene(BaseScene):
                     self.audio.play_sound("inventory_open")
                 else:
                     self.audio.play_sound("inventory_close")
+        elif _is_key(event, pygame.K_1) and not self.frozen:
+            self._cast_fireball()
         elif event.type == pygame.MOUSEWHEEL and not self.frozen:
             self.camera.change_zoom(1.1 ** event.y)
         elif self.inventory_open:
@@ -255,6 +266,7 @@ class GameScene(BaseScene):
         # background: negative offset also handles zoomed-out views bigger than the map
         view.blit(self.background, (-cam.ix, -cam.iy))
 
+        self._draw_zones(view, cam)
         self._draw_characters(view, cam)
         for enemy in self.enemies:
             if enemy.is_alive():
@@ -384,8 +396,33 @@ class GameScene(BaseScene):
                 if any(not enemy.is_alive() for enemy in hits):
                     self.audio.play_sound("enemy_death")
 
+    def _cast_fireball(self):
+        """Key 1: drop a lingering fire area on the tile under the mouse."""
+        if self.now - self.last_fireball < FIREBALL_COOLDOWN_MS:
+            return
+        self.last_fireball = self.now
+        target = MouseTarget.from_screen(pygame.mouse.get_pos(), self.camera, self.grid)
+        tiles = target.create_aoe(False, FIREBALL_RADIUS, FIREBALL_SPREAD, grid=self.grid)
+        self.zones.append(AreaZone(tiles, self.now))
+
+    def _update_zones(self):
+        targets = [self.player, *self.enemies]  # remove the player to avoid friendly fire
+        for zone in self.zones:
+            zone.update(self.now, targets)
+        self.zones = [z for z in self.zones if not z.expired(self.now)]
+
+    def _draw_zones(self, view, cam):
+        for zone in self.zones:
+            fade = max(0.0, 1 - (self.now - zone.start) / zone.duration_ms)
+            overlay = pygame.Surface(view.get_size(), pygame.SRCALPHA)
+            for r, c in zone.tiles:
+                points = [(x - cam.ix, y - cam.iy) for x, y in self.grid.tile_diamond(r, c)]
+                pygame.draw.polygon(overlay, (*FIREBALL_COLOR, int(150 * fade)), points)
+            view.blit(overlay, (0, 0))
+
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
+        self._update_zones()
         if self.attack_held:
             self._handle_mouse_attack()
 

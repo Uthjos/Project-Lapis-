@@ -43,6 +43,25 @@ def direction_from_angle(angle):
             return direction
     raise AssertionError("unreachable: the sectors cover the full circle")
 
+def aoe_tiles(center, radius, spread, line=False, grid=None):
+    """Integer (row, col) tiles hit by an AOE around `center`. Returns a set."""
+    if line:
+        raise NotImplementedError("line AOE needs the aim direction")
+    crow, ccol = center
+    tiles = {(crow, ccol)}
+    for k in range(1, radius + 1):                 # col-axis arm
+        tiles.add((crow, ccol + k)); tiles.add((crow, ccol - k))
+    for i in range(1, radius + 1):                 # rows on both sides
+        half = radius if spread > radius else max(spread - (i - 1), 0)
+        for dr in (i, -i):
+            for dc in range(-half, half + 1):
+                tiles.add((crow + dr, ccol + dc))
+    if grid is not None:
+        tiles = {(r, c) for r, c in tiles
+                 if 0 <= r < grid.rows and 0 <= c < len(grid.tile_map[r])}
+    return tiles
+
+
 @dataclass
 class MouseTarget:
     """Where the mouse is, in world pixels and in grid coordinates."""
@@ -73,3 +92,8 @@ class MouseTarget:
 
         direction = direction_from_angle(angle)
         return direction, FACING[direction]
+
+    def create_aoe(self, line, tile_from_center, spread, *effects, grid=None):
+        """Set of integer (row, col) tiles around the mouse tile. *effects is still unused."""
+        center = (math.floor(self.row + 0.5), math.floor(self.col + 0.5))
+        return aoe_tiles(center, tile_from_center, spread, line, grid)
