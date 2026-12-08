@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 import pygame
 import pytest
+
 from src.ux.audio_manager import AudioManager
 
 
