@@ -1,6 +1,6 @@
 from pygame import Rect, Vector2
 
-from object_class.stats import EntityStat
+from src.object_class.stats import EntityStat
 
 FOOT_RADIUS = 0.3   # half-sized of the feet footprint, in tiles
 

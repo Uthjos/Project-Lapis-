@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pygame
 
-from ux.audio_manager import AudioManager
+from src.ux.audio_manager import AudioManager
 from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
