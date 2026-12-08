@@ -266,6 +266,7 @@ class GameScene(BaseScene):
         # background: negative offset also handles zoomed-out views bigger than the map
         view.blit(self.background, (-cam.ix, -cam.iy))
 
+        self._draw_zones(view, cam)
         self._draw_characters(view, cam)
         for enemy in self.enemies:
             if enemy.is_alive():
