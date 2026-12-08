@@ -23,8 +23,9 @@ class PauseMenu:
     BUTTON_GAP = 18
     BUTTONS = (("Continue", PauseAction.CONTINUE), ("Quit", PauseAction.QUIT))
 
-    def __init__(self):
+    def __init__(self, audio=None):
         self.selected_index = 0
+        self.audio = audio
         self.title_font = pygame.font.Font(None, 42)
         self.font = pygame.font.Font(None, 30)
         self.small_font = pygame.font.Font(None, 21)
@@ -35,9 +36,22 @@ class PauseMenu:
 
     def handle_event(self, event, screen_size):
         """Return a PauseAction when a button is activated, otherwise None."""
+        if self.audio is not None and event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_LEFT:
+                self.audio.set_volume(self.audio.master_volume - 0.1)
+                return None
+
+            if event.key == pygame.K_RIGHT:
+                self.audio.set_volume(self.audio.master_volume + 0.1)
+                return None
+
+            if event.key == pygame.K_m:
+                self.audio.set_muted(not self.audio.muted)
+                return None
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_UP, pygame.K_w):
                 self.selected_index = (self.selected_index - 1) % len(self.BUTTONS)
+
             elif event.key in (pygame.K_DOWN, pygame.K_s):
                 self.selected_index = (self.selected_index + 1) % len(self.BUTTONS)
             elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
@@ -96,6 +110,27 @@ class PauseMenu:
             (panel.centerx, panel.bottom + 18),
             centered=True,
         )
+        if self.audio is not None:
+            volume = round(self.audio.master_volume * 100)
+            status = "Muted" if self.audio.muted else "Unmuted"
+
+            ui.draw_label(
+                surface,
+                f"Volume: {volume}% | {status}",
+                self.font,
+                (240, 221, 177),
+                (panel.centerx, panel.bottom + 48),
+                centered=True,
+            )
+
+            ui.draw_label(
+                surface,
+                "Left/Right: Volume | M: Mute",
+                self.small_font,
+                (185, 179, 169),
+                (panel.centerx, panel.bottom + 78),
+                centered=True,
+            )
 
     def button_rects(self, screen_size):
         """One Rect per entry in BUTTONS, stacked and centred inside the panel."""
