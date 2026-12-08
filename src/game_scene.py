@@ -14,6 +14,7 @@ from src.object_class.starting_items import give_starting_items
 from src.pause_menu import PauseAction, PauseMenu
 from src.scene_base import BaseScene
 from src.scenes import Scene
+from src.settings_config import SETTINGS_PATH
 from src.ui.inventory_ui import InventoryUI
 from src.ux.attack_mapping import MouseTarget
 from src.ux.audio_manager import AudioManager
@@ -219,6 +220,11 @@ class GameScene(BaseScene):
             return self._handle_pause_event(event)
         elif _is_key(event, pygame.K_i):
             self.inventory_open = not self.inventory_open
+            if self.audio is not None:
+                if self.inventory_open:
+                    self.audio.play_sound("inventory_open")
+                else:
+                    self.audio.play_sound("inventory_close")
         elif _is_key(event, pygame.K_1) and not self.frozen:
             self._cast_fireball()
         elif event.type == pygame.MOUSEWHEEL and not self.frozen:
@@ -260,7 +266,6 @@ class GameScene(BaseScene):
         # background: negative offset also handles zoomed-out views bigger than the map
         view.blit(self.background, (-cam.ix, -cam.iy))
 
-        self._draw_zones(view, cam)
         self._draw_characters(view, cam)
         for enemy in self.enemies:
             if enemy.is_alive():
@@ -295,6 +300,8 @@ class GameScene(BaseScene):
             self.pause_open = False
         elif self.inventory_open:
             self.inventory_open = False
+            if self.audio is not None:
+                self.audio.play_sound("inventory_close")
         else:
             self.pause_open = True
             self.pause_menu.reset()
@@ -302,6 +309,8 @@ class GameScene(BaseScene):
     def _handle_pause_event(self, event):
         """Route an event to the pause menu. Return Scene.QUIT if Quit was chosen."""
         action = self.pause_menu.handle_event(event, self.screen.get_size())
+        if action is not None and self.audio is not None:
+            self.audio.play_sound("menu_select")
         if action == PauseAction.CONTINUE:
             self.pause_open = False
         elif action == PauseAction.QUIT:
@@ -374,9 +383,17 @@ class GameScene(BaseScene):
 
         _, facing = aim_result
         previous_attack_time = self.player.last_attack_time
-        self.player.attack(self.enemies, self.now, facing)
-        if self.player.last_attack_time != previous_attack_time and self.audio is not None:
-            self.audio.play_sound("sword_attack")
+        hits = self.player.attack(self.enemies, self.now, facing)
+
+        if self.audio is not None:
+            if self.player.last_attack_time != previous_attack_time:
+                self.audio.play_sound("sword_attack")
+
+            if hits:
+                self.audio.play_sound("enemy_hit")
+
+                if any(not enemy.is_alive() for enemy in hits):
+                    self.audio.play_sound("enemy_death")
 
     def _cast_fireball(self):
         """Key 1: drop a lingering fire area on the tile under the mouse."""
@@ -408,8 +425,13 @@ class GameScene(BaseScene):
         if self.attack_held:
             self._handle_mouse_attack()
 
+        previous_health = self.player.health
+
         for enemy in self.enemies:
             enemy.update(self.player, self.now)
+
+        if self.audio is not None and self.player.health < previous_health:
+            self.audio.play_sound("player_damage")
         self.enemies = [e for e in self.enemies if not e.removable]
 
 
@@ -549,8 +571,14 @@ class GameScene(BaseScene):
 
 def main_game(screen):
     """Scene entry point used by main.py."""
-    audio = AudioManager()
+    audio = AudioManager(settings_path=SETTINGS_PATH)
     audio.load_sound("sword_attack", "sword_attack.ogg")
     audio.load_sound("footstep", "footstep.ogg")
+    audio.load_sound("enemy_hit", "enemy_hit.ogg")
+    audio.load_sound("player_damage", "player_damage.ogg")
+    audio.load_sound("enemy_death", "enemy_death.ogg")
+    audio.load_sound("inventory_open", "inventory_open.ogg")
+    audio.load_sound("inventory_close", "inventory_close.ogg")
+    audio.load_sound("menu_select", "menu_select.ogg")
 
     return GameScene(screen, audio=audio).run()
