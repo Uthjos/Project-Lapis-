@@ -1,8 +1,9 @@
 import math
 from pathlib import Path
-from src.audio_manager import AudioManager
+
 import pygame
 
+from src.audio_manager import AudioManager
 from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
@@ -362,9 +363,8 @@ class GameScene(BaseScene):
         _, facing = aim_result
         previous_attack_time = self.player.last_attack_time
         self.player.attack(self.enemies, self.now, facing)
-        if self.player.last_attack_time != previous_attack_time:
-            if self.audio is not None:
-                self.audio.play_sound("sword_attack")
+        if self.player.last_attack_time != previous_attack_time and self.audio is not None:
+            self.audio.play_sound("sword_attack")
 
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
@@ -510,12 +510,6 @@ class GameScene(BaseScene):
             label = self.debug_font.render(line, True, (255, 255, 255), (0, 0, 0))
             self.screen.blit(label, (8, 8 + i * 18))
 
-def main_game(screen):
-    """Scene entry point used by main.py."""
-    audio = AudioManager()
-    audio.load_sound("sword_attack", "sword_attack.ogg")
-
-    return GameScene(screen, audio=audio).run()
 def main_game(screen):
     """Scene entry point used by main.py."""
     audio = AudioManager()
