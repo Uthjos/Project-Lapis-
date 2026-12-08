@@ -1,22 +1,29 @@
 import math
 
+from object_class.item import Item
+
 
 class EntityStat:
     """ Entity Stat class """
     def __init__(
             self,
-            base_health,
-            base_speed,
-            base_mana
+            base_health: int = 100,
+            base_speed: int = 3,
+            base_mana: int = 100,
+            base_atk: int = 30,
+            base_matk: int = 30,
+            base_equip_load:float = 20.0,
+
     ):
         self.level = 1
 
         self.base_health = base_health
         self.base_speed = base_speed     # Note that this is tiles per seconds
         self.base_mana = base_mana
-        self.base_atk = 30
-        self.base_matk = 30
-        self.base_equip_load: float = 20.0
+        self.base_atk = base_atk
+        self.base_matk = base_matk
+        self.base_equip_load = base_equip_load
+
         self.current_load: float = 0
 
         self.affect_equip_load: float = 0.0
@@ -79,3 +86,7 @@ class EntityStat:
         self.affect_matk = self.base_matk * (1 + intelligence_mult)
 
 
+    def apply_load(self, equipment: list[Item]):
+        self.current_load = 0.0
+        for item in equipment:
+            self.current_load += item.weight
