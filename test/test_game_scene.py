@@ -7,6 +7,9 @@ from grid_helpers import place
 from src import game_scene
 from src.camera.camera import Camera
 from src.game_scene import (
+    FIREBALL_COOLDOWN_MS,
+    FIREBALL_RADIUS,
+    FIREBALL_SPREAD,
     PLAYER_SPEED,
     SLIME_COUNT,
     SLIME_MIN_DISTANCE,
@@ -28,6 +31,8 @@ from src.object_class.slime import Slime
 from src.object_class.weapon import Weapon
 from src.scene_base import BaseScene
 from src.scenes import Scene
+from src.ux.attack_mapping import aoe_tiles
+from src.ux.zones import AreaZone
 
 
 class FakeGrid:
@@ -593,6 +598,117 @@ def test_update_advances_enemy_ai_with_scene_time(scene, monkeypatch):
     scene.update(16)
 
     assert enemy._now == 5000
+
+
+# ----- fireball (key 1)
+def aim_mouse_at_tile(scene, monkeypatch, row, col):
+    """Point the mouse at the centre of grid tile (row, col) as the camera sees it."""
+    sx, sy = scene.camera.to_screen(*scene.grid.grid_to_world(row, col))
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (round(sx), round(sy)))
+
+
+def test_key_1_casts_a_fireball_on_the_tile_under_the_mouse(scene, monkeypatch):
+    scene.now = 10_000
+    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+
+    scene.handle_event(key(pygame.K_1))
+
+    assert len(scene.zones) == 1
+    zone = scene.zones[0]
+    assert zone.start == 10_000
+    assert zone.tiles == aoe_tiles((10, 10), FIREBALL_RADIUS, FIREBALL_SPREAD, grid=scene.grid)
+    assert (10, 10) in zone.tiles
+
+
+def test_fireball_respects_its_cooldown(scene, monkeypatch):
+    scene.now = 10_000
+    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+
+    scene.handle_event(key(pygame.K_1))
+    scene.now += FIREBALL_COOLDOWN_MS - 1
+    scene.handle_event(key(pygame.K_1))
+    assert len(scene.zones) == 1
+
+    scene.now += 1
+    scene.handle_event(key(pygame.K_1))
+    assert len(scene.zones) == 2
+
+
+@pytest.mark.parametrize("flag", ["pause_open", "inventory_open"])
+def test_fireball_cannot_be_cast_while_a_menu_is_open(scene, monkeypatch, flag):
+    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+    setattr(scene, flag, True)
+
+    scene.handle_event(key(pygame.K_1))
+
+    assert scene.zones == []
+
+
+def test_fireball_hurts_an_enemy_standing_in_it(scene, monkeypatch):
+    press(monkeypatch)
+    enemy = Enemy(10, 10)
+    enemy.set_collision_map(scene.grid)
+    scene.enemies = [enemy]
+    scene.now = 10_000
+    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+    scene.handle_event(key(pygame.K_1))
+
+    scene.update(16)
+
+    assert enemy.health == 50 - scene.zones[0].damage
+
+
+def test_fireball_leaves_an_enemy_outside_it_alone(scene, monkeypatch):
+    press(monkeypatch)
+    enemy = Enemy(14, 14)
+    enemy.set_collision_map(scene.grid)
+    scene.enemies = [enemy]
+    scene.now = 10_000
+    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+    scene.handle_event(key(pygame.K_1))
+
+    scene.update(16)
+
+    assert enemy.health == 50
+
+
+def test_expired_zones_are_removed(scene, monkeypatch):
+    press(monkeypatch)
+    scene.enemies = []
+    scene.zones = [AreaZone({(1, 1)}, start=0, duration_ms=2000)]
+
+    scene.now = 1999
+    scene.update(16)
+    assert len(scene.zones) == 1
+
+    scene.now = 2000
+    scene.update(16)
+    assert scene.zones == []
+
+
+def test_zones_do_not_advance_while_frozen(scene, monkeypatch):
+    press(monkeypatch)
+    scene.enemies = []
+    scene.zones = [AreaZone({(1, 1)}, start=0, duration_ms=2000)]
+    scene.now = 5000
+    scene.pause_open = True
+
+    scene.update(16)
+
+    assert len(scene.zones) == 1
+
+
+def test_draw_shows_an_active_fireball(scene, screen):
+    scene.enemies = []
+    scene.now = 0
+    scene.draw()
+    before = surface_bytes(screen)
+    tile = (round(scene.player.row), round(scene.player.col))   # on screen: camera follows the player
+    scene.zones = [AreaZone({tile}, start=0)]
+
+    scene.draw()
+
+    assert surface_bytes(screen) != before
 
 
 # ----- draw
