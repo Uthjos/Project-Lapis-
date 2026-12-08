@@ -1,4 +1,4 @@
-
+import math
 
 
 class EntityStat:
@@ -14,20 +14,68 @@ class EntityStat:
         self.base_health = base_health
         self.base_speed = base_speed     # Note that this is tiles per seconds
         self.base_mana = base_mana
-        self.equip_load: float = 20.0
-
         self.base_atk = 30
-        self.base_health_multiplier: float = 1
-        self.base_speed_multiplier: float = 1
-        self.base_mana_multiplier: float = 1
+        self.base_matk = 30
+        self.base_equip_load: float = 20.0
+        self.current_load: float = 0
 
-        self.strength = 1
-        self.agility = 1
-        self.intelligence = 1
-        self.vigor = 1
-        self.endurance = 1
+        self.affect_equip_load: float = 0.0
+        self.affect_health = 0
+        self.affect_speed = 0
+        self.affect_mana = 0
+        self.affect_atk = 0
+        self.affect_matk = 0
+
+        self.stats = {
+            "strength": 1,
+            "agility": 1,
+            "intelligence": 1,
+            "vigor": 1,
+            "endurance": 1,
+        }
 
         self.available_point = 0
 
     def level_up(self):
         self.level += 1
+
+        # every 5 levels get more points
+        if self.level % 5 == 0:
+            self.available_point += 5
+        else:
+            self.available_point += 1
+
+    def apply_point(self, stat_to_upgrade: str | None = None):
+        for stat in self.stats:
+            if stat == stat_to_upgrade:
+                if self.available_point > 0:
+                    self.stats[stat] += 1
+                    self.available_point -= 1
+                    self.apply_stat_multiplier()
+                else:
+                    break
+
+    def apply_stat_multiplier(self):
+        strength_mult = math.log(self.stats["strength"]) * 0.1 if self.stats["strength"] > 1 else 0.0
+        agility_mult = math.log(self.stats["agility"]) * 0.1 if self.stats["agility"] > 1 else 0.0
+        intelligence_mult = math.log(self.stats["intelligence"]) * 0.1 if self.stats["intelligence"] > 1 else 0.0
+        vigor_mult = math.log(self.stats["vigor"]) * 0.1 if self.stats["vigor"] > 1 else 0.0
+        endurance_mult = math.log(self.stats["endurance"]) * 0.1 if self.stats["endurance"] > 1 else 0.0
+
+        self.affect_equip_load = self.base_equip_load * (1 + strength_mult + endurance_mult)
+
+        # at most, you will lose 25% of speed if you are overloaded
+        load_mult = 1 - ((self.current_load / self.affect_equip_load) / 4) if self.current_load > 0 else 1
+
+
+        self.affect_health = self.base_health * (1 + (strength_mult/4) + vigor_mult)
+
+        self.affect_speed = self.base_speed * load_mult * (1 + agility_mult)
+
+        self.affect_mana = self.base_mana * (1 + intelligence_mult)
+
+        self.affect_atk = self.base_atk * (1 + (agility_mult/2) + (strength_mult/2))
+
+        self.affect_matk = self.base_matk * (1 + intelligence_mult)
+
+
