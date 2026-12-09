@@ -271,6 +271,7 @@ class GameScene(BaseScene):
         # zoom less than 1, shrinks world
         scaled = pygame.transform.scale(view, (round(w * cam.zoom), round(h * cam.zoom)))
         self.screen.blit(scaled, (0, 0))
+        self._draw_player_health()
 
         if self.debug:
             self._draw_debug_hud()
@@ -504,6 +505,31 @@ class GameScene(BaseScene):
             return Tile(self.grid.tile_at_grid(row, col)).name
         except ValueError:
             return "UNKNOWN"
+
+    def _draw_player_health(self):
+        # Calculate the percentage of remaining health
+        health = self.player.health
+        max_health = self.player.max_health
+        ratio = health / max_health if max_health > 0 else 0
+        ratio = max(0, min(1, ratio))
+
+        # Health bar background
+        pygame.draw.rect(self.screen, (45, 25, 25),
+                         (20, 20, 220, 22))
+
+        # Remaining health
+        pygame.draw.rect(self.screen, (50, 180, 70),
+                         (20, 20, int(220 * ratio), 22))
+
+        # Health bar border
+        pygame.draw.rect(self.screen, (220, 220, 220),
+                         (20, 20, 220, 22), 2)
+
+        # Display current and maximum health
+        label = self.debug_font.render(
+            f"HP: {health}/{max_health}", True, (255, 255, 255)
+        )
+        self.screen.blit(label, (26, 46))
 
     def _draw_debug_hud(self):
         """

@@ -11,7 +11,12 @@ def give_starting_items(player):
     sword = weapon_factory.create_weapon("rusty_sword")
     potion = potion_factory.create_potion("health_potion")
 
-    # Add both items to the inventory
+
+    # Add starting items to the inventory
     player.inventory.add_item(sword)
     player.equip_item(sword)
     player.inventory.add_item(potion)
+
+    # Add the iron sword to the starting inventory
+    iron_sword = weapon_factory.create_weapon("iron_sword")
+    player.inventory.add_item(iron_sword)
