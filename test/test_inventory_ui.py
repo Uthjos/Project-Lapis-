@@ -1,7 +1,7 @@
 import pygame
 
 from src.object_class.inventory import Inventory
-from src.object_class.item import Item
+from src.object_class.weapon import Weapon
 from src.ui.inventory_ui import InventoryUI
 
 SCREEN_SIZE = (1280, 720)
@@ -31,7 +31,11 @@ def click(pos, button=1):
 
 def make_ui(count=3):
     inventory = Inventory()
-    items = [Item(f"Item {i}") for i in range(count)]
+    items = [
+        Weapon(f"Item {i}", damage=10, attack_speed=1.0, attack_range=40)
+        for i in range(count)
+    ]
+
     for item in items:
         inventory.add_item(item)
     character = FakeCharacter(inventory)
@@ -117,7 +121,11 @@ def test_equip_with_empty_inventory_reports_message(screen):
 
 def test_equip_fails_when_character_does_not_have_item(screen):
     inventory = Inventory()
-    inventory.add_item(Item("Rock"))
+
+    inventory.add_item(
+        Weapon("Sword", damage=10, attack_speed=1.0, attack_range=40)
+    )
+
     ui = InventoryUI(inventory, FakeCharacter(Inventory()))
 
     assert ui.equip_selected() is False

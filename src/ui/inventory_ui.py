@@ -2,9 +2,9 @@
 
 import pygame
 
+from src.object_class.weapon import Weapon
 from src.ui import ui_helpers as ui
 
-from src.object_class.weapon import Weapon
 
 class InventoryUI:
     """Overlay listing carried items, with selection and an Equip button."""
@@ -110,10 +110,9 @@ class InventoryUI:
             return False
 
         # Unequip the weapon if it is already equipped
-        if item is self.character.equipped_item:
-            if self.character.unequip_item():
-                self.message = f"Unequipped {item.name}."
-                return True
+        if item is self.character.equipped_item and self.character.unequip_item():
+            self.message = f"Unequipped {item.name}."
+            return True
 
 
         if self.character.equip_item(item):
