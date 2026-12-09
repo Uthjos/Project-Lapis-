@@ -30,8 +30,6 @@ class EntityStat:
         base_health: int = 100,
         base_speed: float = 3,  # tiles per second
         base_mana: int = 100,
-        base_atk: int = 30,
-        base_matk: int = 30,
         base_equip_load: float = 20.0,
         stats: dict[str, int] | None = None,
         available_point: int = 0,
@@ -40,8 +38,6 @@ class EntityStat:
         self.base_health = base_health
         self.base_speed = base_speed
         self.base_mana = base_mana
-        self.base_atk = base_atk
-        self.base_matk = base_matk
         self.base_equip_load = base_equip_load
         self.current_load: float = 0.0
 
@@ -55,8 +51,11 @@ class EntityStat:
         self.affect_health = 0.0
         self.affect_speed = 0.0
         self.affect_mana = 0.0
-        self.affect_atk = 0.0
-        self.affect_matk = 0.0
+
+        # act as multiplier to weapon damage
+        self.affect_atk = 1.0
+        self.affect_matk = 1.0
+
         self.apply_stat_multiplier()
 
     def level_up(self):
@@ -87,8 +86,8 @@ class EntityStat:
         self.affect_health = self.base_health * (1 + m["strength"] / 4 + m["vigor"])
         self.affect_speed = self.base_speed * load_mult * (1 + m["agility"])
         self.affect_mana = self.base_mana * (1 + m["intelligence"])
-        self.affect_atk = self.base_atk * (1 + m["agility"] / 2 + m["strength"] / 2)
-        self.affect_matk = self.base_matk * (1 + m["intelligence"])
+        self.affect_atk = (1 + m["agility"] / 2 + m["strength"] / 2)
+        self.affect_matk =  (1 + m["intelligence"])
 
     def apply_load(self, equipment: list[Item]):
         self.current_load = sum(item.weight for item in equipment)
@@ -101,8 +100,6 @@ class EntityStat:
             "base_health": self.base_health,
             "base_speed": self.base_speed,
             "base_mana": self.base_mana,
-            "base_atk": self.base_atk,
-            "base_matk": self.base_matk,
             "base_equip_load": self.base_equip_load,
             "stats": dict(self.stats),
             "available_point": self.available_point,
@@ -116,8 +113,6 @@ class EntityStat:
             base_health=data["base_health"],
             base_speed=data["base_speed"],
             base_mana=data["base_mana"],
-            base_atk=data["base_atk"],
-            base_matk=data["base_matk"],
             base_equip_load=data["base_equip_load"],
             stats=data["stats"],
             available_point=data["available_point"],
