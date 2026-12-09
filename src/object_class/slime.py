@@ -60,7 +60,7 @@ class Slime(Enemy):
         super().__init__(
             row,
             col,
-            health=30,
+            base_health=30,
             speed=4.0,
             damage=8,
             aggro_range=260,
