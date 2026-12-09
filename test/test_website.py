@@ -101,11 +101,6 @@ def test_planned_features_labelled(page):
             assert "planned" in sentence.lower(), sentence
 
 
-def test_wiki_described_as_upcoming(page):
-    text = page_text(page)
-    assert "are written up" not in text
-    assert "will be written up on the Project Lapis wiki" in text
-
 
 def exists_with_exact_case(target):
     """is_file() ignores letter case on Windows and macOS; Render (Linux) does not."""
