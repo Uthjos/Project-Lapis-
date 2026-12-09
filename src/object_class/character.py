@@ -39,10 +39,13 @@ class Character(Entity):
         "base_health": 100,
         "base_mana": 100,
         "base_equip_load": 20.0,
-        "base_atk": 30,
-        "base_matk": 30,
         "base_speed": 3
     }
+
+    SPRINT_MULTIPLIER: ClassVar[float] = 1.30  # holding Shift: +30% speed
+    DASH_DISTANCE: ClassVar[float] = 1.0 # tiles
+    DASH_MS: ClassVar[int] = 150              # how long the dash lasts
+    DASH_COOLDOWN_MS: ClassVar[int] = 800     # time between dashes
 
     animations: ClassVar[dict[tuple[str, str], Animation]] = {}
 
@@ -58,19 +61,19 @@ class Character(Entity):
                     frames, [frame_ms] * len(frames), loop
                 )
 
-    def __init__(self, row=0.0, col=0.0, health=100):
-        super().__init__(row, col, health)
-
-        self.stat = EntityStat(
-            level=self.BASE_STATS["base_level"],
-            base_health=self.BASE_STATS["base_health"],
-            base_mana=self.BASE_STATS["base_mana"],
-            base_speed=self.BASE_STATS["base_speed"],
-            base_atk=self.BASE_STATS["base_atk"],
-            base_matk=self.BASE_STATS["base_matk"],
-            base_equip_load=self.BASE_STATS["base_equip_load"],
-            stats=None,
-            available_point=0
+    def __init__(self, row=0.0, col=0.0):
+        super().__init__(
+            row,
+            col,
+            EntityStat(
+                level=self.BASE_STATS["base_level"],
+                base_health=self.BASE_STATS["base_health"],
+                base_mana=self.BASE_STATS["base_mana"],
+                base_speed=self.BASE_STATS["base_speed"],
+                base_equip_load=self.BASE_STATS["base_equip_load"],
+                stats=None,
+                available_point=0
+            )
         )
 
         self.direction = SpriteDirection.S
@@ -81,12 +84,28 @@ class Character(Entity):
         self.last_attack_time = -math.inf
         self.anim = None  # stays None until load_assets() has run (headless tests)
         self._attack_count = 0
+        self.dash_start = -math.inf
+        self.dash_dir = (0.0, 0.0)   # grid (drow, dcol) per tile, set when a dash starts
         self._play("idle")
 
     def move(self, drow, dcol):
         """Move by (drow, dcol) grid tiles, one axis at a time so the character slides along walls."""
         moved_row, moved_col = self.move_grid(drow, dcol)
         return moved_row or moved_col
+
+    def start_dash(self, now):
+        """Begin a dash along the current facing. Returns False if on cooldown or mid-swing."""
+        if self.attacking or now - self.dash_start < self.DASH_MS + self.DASH_COOLDOWN_MS:
+            return False
+        fx, fy = self.facing
+        drow, dcol = fy - fx, fy + fx           # screen facing -> grid direction
+        length = math.hypot(drow, dcol)
+        self.dash_dir = (drow / length, dcol / length)
+        self.dash_start = now
+        return True
+
+    def dashing(self, now):
+        return now - self.dash_start < self.DASH_MS
 
     def update_state(self, action, direction):
         self.direction = direction
@@ -150,7 +169,9 @@ class Character(Entity):
                 and target.is_alive()
                 and hitbox.colliderect(target.hurtbox)
             ):
-                target.take_damage(weapon.damage)
+                damage = weapon.damage * self.stat.affect_atk
+                target.take_damage(damage)
+
                 hits.append(target)
         return hits
 

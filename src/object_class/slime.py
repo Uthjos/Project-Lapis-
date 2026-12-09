@@ -45,7 +45,7 @@ class Slime(SpriteEnemy):
 
     HURTBOX_SIZE = (32, 24)  # the slime is shorter than a 32x32 body
     STATS: ClassVar[dict] = {
-        "health": 30,
+        "base_health": 30,
         "speed": 4.0,
         "damage": 8,
         "aggro_range": 260,

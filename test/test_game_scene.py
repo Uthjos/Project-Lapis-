@@ -27,7 +27,9 @@ from src.iso_math.tile_set import Tile
 from src.object_class.character import Character
 from src.object_class.enemy import Enemy
 from src.object_class.entity import Entity
+from src.object_class.fire_ball import FireBall
 from src.object_class.sprite_enemy import SpriteEnemy
+from src.object_class.stats import EntityStat
 from src.object_class.weapon import Weapon
 from src.scene_base import BaseScene
 from src.scenes import Scene
@@ -121,7 +123,7 @@ def test_generate_enemies_spawns_one_monster_per_spawn_tile(monster_assets):
 
 def test_draw_health_bar_shows_remaining_health():
     surface = pygame.Surface((200, 200))
-    entity = place(Entity(health=30), 50, 50)
+    entity = place(Entity(stat=EntityStat(base_health=30)), 50, 50)
     entity.take_damage(15)  # half health # half health
 
     draw_health_bar(surface, entity, make_camera())
@@ -616,31 +618,62 @@ def aim_mouse_at_tile(scene, monkeypatch, row, col):
     monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (round(sx), round(sy)))
 
 
-def test_key_1_casts_a_fireball_on_the_tile_under_the_mouse(scene, monkeypatch):
+def fireballs(scene):
+    return [p for p in scene.projectiles if isinstance(p, FireBall)]
+
+
+def player_tile(scene):
+    return round(scene.player.row), round(scene.player.col)
+
+
+def fly_fireballs(scene, max_frames=200):
+    """Advance scene time in 16 ms frames until every fireball in flight has burst."""
+    for _ in range(max_frames):
+        if not fireballs(scene):
+            return
+        scene._update_projectiles()
+        scene.now += 16
+    raise AssertionError("fireball never finished")
+
+
+def test_key_1_throws_a_fireball_at_the_mouse(scene, monkeypatch):
     scene.now = 10_000
-    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+    aim_mouse_at_tile(scene, monkeypatch, *player_tile(scene))
 
     scene.handle_event(key(pygame.K_1))
 
+    [ball] = fireballs(scene)
+    assert ball.owner is scene.player
+    assert scene.zones == []  # no fire until it lands
+
+
+def test_fireball_bursts_into_a_zone_where_it_lands(scene, monkeypatch):
+    scene.now = 10_000
+    aim_mouse_at_tile(scene, monkeypatch, *player_tile(scene))
+    scene.handle_event(key(pygame.K_1))
+    ball = fireballs(scene)[0]
+
+    fly_fireballs(scene)
+
     assert len(scene.zones) == 1
-    zone = scene.zones[0]
-    assert zone.start == 10_000
-    assert zone.tiles == aoe_tiles((10, 10), FIREBALL_RADIUS, FIREBALL_SPREAD, grid=scene.grid)
-    assert (10, 10) in zone.tiles
+    row, col = scene.grid.world_to_grid(*ball.ground_point)
+    center = (math.floor(row + 0.5), math.floor(col + 0.5))
+    expected = aoe_tiles(center, FIREBALL_RADIUS, FIREBALL_SPREAD, grid=scene.grid)
+    assert scene.zones[0].tiles == expected
 
 
 def test_fireball_respects_its_cooldown(scene, monkeypatch):
     scene.now = 10_000
-    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+    aim_mouse_at_tile(scene, monkeypatch, *player_tile(scene))
 
     scene.handle_event(key(pygame.K_1))
     scene.now += FIREBALL_COOLDOWN_MS - 1
     scene.handle_event(key(pygame.K_1))
-    assert len(scene.zones) == 1
+    assert len(fireballs(scene)) == 1
 
     scene.now += 1
     scene.handle_event(key(pygame.K_1))
-    assert len(scene.zones) == 2
+    assert len(fireballs(scene)) == 2
 
 
 @pytest.mark.parametrize("flag", ["pause_open", "inventory_open"])
@@ -650,33 +683,39 @@ def test_fireball_cannot_be_cast_while_a_menu_is_open(scene, monkeypatch, flag):
 
     scene.handle_event(key(pygame.K_1))
 
-    assert scene.zones == []
+    assert fireballs(scene) == []
 
 
 def test_fireball_hurts_an_enemy_standing_in_it(scene, monkeypatch):
     press(monkeypatch)
-    enemy = Enemy(10, 10)
+    enemy = Enemy(*player_tile(scene))
     enemy.set_collision_map(scene.grid)
     scene.enemies = [enemy]
     scene.now = 10_000
-    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+    aim_mouse_at_tile(scene, monkeypatch, *player_tile(scene))
     scene.handle_event(key(pygame.K_1))
 
-    scene.update(16)
+    fly_fireballs(scene)
+    scene._update_zones()
 
-    assert enemy.health == 50 - scene.zones[0].damage
+    # direct hit, then the first tick of the fire zone
+    assert enemy.health == 50 - FireBall.HIT_DAMAGE - scene.zones[0].damage
 
 
 def test_fireball_leaves_an_enemy_outside_it_alone(scene, monkeypatch):
     press(monkeypatch)
-    enemy = Enemy(14, 14)
+    prow, pcol = player_tile(scene)
+    far = 6  # tiles away: well outside the burst and the fireball's path
+    erow = prow + far if prow + far < STAGE_ROWS else prow - far
+    enemy = Enemy(erow, pcol)
     enemy.set_collision_map(scene.grid)
     scene.enemies = [enemy]
     scene.now = 10_000
-    aim_mouse_at_tile(scene, monkeypatch, 10, 10)
+    aim_mouse_at_tile(scene, monkeypatch, prow, pcol)
     scene.handle_event(key(pygame.K_1))
 
-    scene.update(16)
+    fly_fireballs(scene)
+    scene._update_zones()
 
     assert enemy.health == 50
 
