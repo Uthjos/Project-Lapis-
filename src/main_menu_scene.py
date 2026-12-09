@@ -4,7 +4,6 @@ import pygame
 
 from src.scene_base import BaseScene
 from src.scenes import Scene
-from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH
 
 FADE_IN_MS = 2000
 # eventually make this a global enum so that every scene knows how many other scenes there are.
@@ -19,13 +18,14 @@ class MainMenuScene(BaseScene):
 
     def __init__(self, screen):
         super().__init__(screen)
+        width, height = screen.get_size()
         self.title = pygame.image.load(str(UI_DIR / "Project Lapiz Tile.png"))
         self.title_rect = self.title.get_rect(
-            center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)
+            center=(width // 2, height // 2)
         )
         self.subtitle = pygame.image.load(str(UI_DIR / "Lapis_Subtitle.png"))
         self.subtitle_rect = self.subtitle.get_rect(
-            center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 1.5)
+            center=(width // 2, height * 2 // 3)
         )
         self.fade_start = pygame.time.get_ticks() + 1000
 

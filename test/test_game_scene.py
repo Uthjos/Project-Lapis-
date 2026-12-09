@@ -7,12 +7,12 @@ from grid_helpers import place
 from src import game_scene
 from src.camera.camera import Camera
 from src.game_scene import (
+    ENEMY_COUNT,
+    ENEMY_MIN_DISTANCE,
     FIREBALL_COOLDOWN_MS,
     FIREBALL_RADIUS,
     FIREBALL_SPREAD,
     PLAYER_SPEED,
-    SLIME_COUNT,
-    SLIME_MIN_DISTANCE,
     STAGE_COLS,
     STAGE_ROWS,
     TILESET,
@@ -27,8 +27,7 @@ from src.iso_math.tile_set import Tile
 from src.object_class.character import Character
 from src.object_class.enemy import Enemy
 from src.object_class.entity import Entity
-from src.object_class.slime import Slime
-from src.object_class.stats import EntityStat
+from src.object_class.sprite_enemy import SpriteEnemy
 from src.object_class.weapon import Weapon
 from src.scene_base import BaseScene
 from src.scenes import Scene
@@ -106,7 +105,7 @@ def test_tileset_walkability():
 # ---------- helpers ----------
 
 
-def test_generate_enemies_spawns_one_slime_per_spawn_tile(slime_assets):
+def test_generate_enemies_spawns_one_monster_per_spawn_tile(monster_assets):
     grid = FakeGrid()
     spawn_tiles = [(2, 6), (7, 5), (3, 5)]
 
@@ -122,7 +121,7 @@ def test_generate_enemies_spawns_one_slime_per_spawn_tile(slime_assets):
 
 def test_draw_health_bar_shows_remaining_health():
     surface = pygame.Surface((200, 200))
-    entity = place(Entity(stat=EntityStat(base_health=30)), 50, 50)
+    entity = place(Entity(health=30), 50, 50)
     entity.take_damage(15)  # half health # half health
 
     draw_health_bar(surface, entity, make_camera())
@@ -328,25 +327,34 @@ def test_player_spawns_standing_on_walkable_ground(screen, seed):
 
 
 @pytest.mark.parametrize("seed", range(10))
-def test_slimes_spawn_on_walkable_ground_away_from_player(screen, seed):
+def test_enemies_spawn_on_walkable_ground_away_from_player(screen, seed):
     game = GameScene(screen, seed=seed)
     spawn_center = game.grid.tile_center(*game.stage.spawn)
 
-    assert len(game.enemies) == SLIME_COUNT
-    for slime in game.enemies:
-        assert slime._can_stand(0, 0)
-        assert slime.movement_hitbox.center != spawn_center
+    assert len(game.enemies) == ENEMY_COUNT
+    for enemy in game.enemies:
+        assert enemy._can_stand(0, 0)
+        assert enemy.movement_hitbox.center != spawn_center
     # Distance check in tile units, using the generator's own spawn list.
     for row, col in game.stage.pick_spawn_tiles(
-        SLIME_COUNT, rng=game.stage.seed, min_distance=SLIME_MIN_DISTANCE
+        ENEMY_COUNT, rng=game.stage.seed, min_distance=ENEMY_MIN_DISTANCE
     ):
         sr, sc = game.stage.spawn
-        assert abs(row - sr) + abs(col - sc) >= SLIME_MIN_DISTANCE
+        assert abs(row - sr) + abs(col - sc) >= ENEMY_MIN_DISTANCE
 
 
-def test_game_scene_starts_with_slimes_and_armed_player(scene):
-    assert len(scene.enemies) == SLIME_COUNT
-    assert all(isinstance(e, Slime) for e in scene.enemies)
+def test_same_seed_spawns_the_same_monsters(screen):
+    first = GameScene(screen, seed=SEED).enemies
+    second = GameScene(screen, seed=SEED).enemies
+
+    assert [(type(e), e.variant, e.row, e.col) for e in first] == [
+        (type(e), e.variant, e.row, e.col) for e in second
+    ]
+
+
+def test_game_scene_starts_with_monsters_and_armed_player(scene):
+    assert len(scene.enemies) == ENEMY_COUNT
+    assert all(isinstance(e, SpriteEnemy) for e in scene.enemies)
     assert isinstance(scene.player.equipped_item, Weapon)
     assert scene.frozen is False
     assert scene.player.anim is not None  # Adventurer art loaded

@@ -9,12 +9,12 @@ from src.iso_math.tile_set import Tile, TileSet, TileType
 from src.map_gen import VoronoiMapGenerator
 from src.object_class.character import Character
 from src.object_class.entity import FOOT_RADIUS
-from src.object_class.slime import Slime
+from src.object_class.monster_spawner import load_monster_assets, spawn_monsters
 from src.object_class.starting_items import give_starting_items
 from src.pause_menu import PauseAction, PauseMenu
 from src.scene_base import BaseScene
 from src.scenes import Scene
-from src.settings_config import SETTINGS_PATH
+from src.settings_config import SETTINGS_PATH, load_settings
 from src.ui.inventory_ui import InventoryUI
 from src.ux.attack_mapping import MouseTarget
 from src.ux.audio_manager import AudioManager
@@ -31,10 +31,9 @@ DEBUG_OVERLAY = False
 
 SPRITE_DIR = Path(__file__).resolve().parent / "assets" / "sprites"
 TILE_DIR = Path(__file__).resolve().parent / "assets" / "tiles"
-SLIME_DIR = SPRITE_DIR / "Crypt Slime" / "Sprite Sheets"
 CHARACTER_DIR = SPRITE_DIR / "Adventurer"
-SLIME_COUNT = 4
-SLIME_MIN_DISTANCE = 4  # tiles (Manhattan) from the player spawn and from each other
+ENEMY_COUNT = 4
+ENEMY_MIN_DISTANCE = 4  # tiles (Manhattan) from the player spawn and from each other
 
 
 # Slash info will move to weapon
@@ -76,7 +75,9 @@ TILESET = TileSet(
         Tile.DARK_DIRT: TileType("dark", "Dark_Dirt_Tile.png", walkable=True),
         Tile.SMALL_ROCK: TileType("small_rock", "Small_Rock_Tile.png", walkable=True),
         Tile.MEDIUM_ROCK: TileType("medium_rock", "Med_Rock_Tile.png", walkable=True),
-        Tile.LARGE_ROCK: TileType("large_rock", "Large_Rock_Tile.png", walkable=False),
+        Tile.LARGE_ROCK: TileType(
+            "large_rock", "Large_Rock_Tile.png", walkable=False, sight_blocking=True
+        ),  # sight_blocking also stops projectiles
     }
 )
 
@@ -117,14 +118,12 @@ def draw_health_bar(screen, entity, cam):
     pygame.draw.rect(screen, (0, 0, 0), bar_rect, width=1)
 
 
-def generate_enemies(grid, spawn_tiles):
-    """One slime on each (row, col) in spawn_tiles."""
-    enemies_list = []
-    for row, col in spawn_tiles:
-        slime = Slime(row, col)
-        slime.set_collision_map(grid)
-        enemies_list.append(slime)
-    return enemies_list
+def generate_enemies(grid, spawn_tiles, rng=None):
+    """One random monster on each (row, col) in spawn_tiles (see monster_spawner.SPAWN_TABLE).
+
+    Pass a seed or random.Random as rng to get the same monsters again.
+    """
+    return spawn_monsters(grid, spawn_tiles, rng=rng)
 
 
 def load_sprite(filename):
@@ -155,7 +154,7 @@ class GameScene(BaseScene):
 
         # Load assets.
         TILESET.load(load_environment_tile, TILE_SCALE)
-        Slime.load_assets(SLIME_DIR)
+        load_monster_assets(SPRITE_DIR)
         Character.load_assets(CHARACTER_DIR)
         self.slash_image = pygame.image.load(str(ACTIONS_DIR / SLASH_FILE)).convert_alpha()
 
@@ -169,10 +168,12 @@ class GameScene(BaseScene):
         self.player.set_collision_map(self.grid)
         give_starting_items(self.player)
 
-        slime_tiles = self.stage.pick_spawn_tiles(
-            SLIME_COUNT, rng=self.stage.seed, min_distance=SLIME_MIN_DISTANCE
+        enemy_tiles = self.stage.pick_spawn_tiles(
+            ENEMY_COUNT, rng=self.stage.seed, min_distance=ENEMY_MIN_DISTANCE
         )
-        self.enemies = generate_enemies(self.grid, slime_tiles)
+        # Seeded from the stage, so the same seed brings back the same monsters.
+        self.enemies = generate_enemies(self.grid, enemy_tiles, rng=f"{self.stage.seed}:monsters")
+        self.projectiles = []  # in flight; the scene owns them, so they outlive their shooter
         self.inventory_ui = InventoryUI(self.player.inventory, self.player)
         self.pause_menu = PauseMenu()
         self.inventory_open = False
@@ -445,11 +446,19 @@ class GameScene(BaseScene):
 
         for enemy in self.enemies:
             enemy.update(self.player, self.now)
+            self.projectiles.extend(enemy.take_projectiles())
+        self._update_projectiles()
 
         if self.audio is not None and self.player.health < previous_health:
             self.audio.play_sound("player_damage")
         self.enemies = [e for e in self.enemies if not e.removable]
 
+
+    def _update_projectiles(self):
+        """Move every projectile; enemy projectiles can hit the player. Drop finished ones."""
+        for projectile in self.projectiles:
+            projectile.update(self.now, (self.player,))
+        self.projectiles = [p for p in self.projectiles if not p.finished]
 
     # ---------- draw helpers
     def _draw_characters(self, surface, cam):
@@ -457,11 +466,13 @@ class GameScene(BaseScene):
         # camera offset, also negative so that it moves opposite to player
         off = (-cam.ix, -cam.iy)
 
-        # Every character draws its own sprite. Sorting by the feet's bottom y
-        # puts whoever is lower on screen in front.
-        entities = [self.player, *self.enemies]
-        for entity in sorted(entities, key=lambda e: e.movement_hitbox.bottom):
-            entity.draw(surface, off)
+        # Every character and projectile draws its own sprite. Sorting by the y of the
+        # point on the ground below it (feet, or under a flying projectile) puts whoever
+        # is lower on screen in front.
+        drawables = [(e.movement_hitbox.bottom, e) for e in (self.player, *self.enemies)]
+        drawables += [(p.ground_point[1], p) for p in self.projectiles]
+        for _, drawable in sorted(drawables, key=lambda item: item[0]):
+            drawable.draw(surface, off)
 
     def _draw_debug_world(self, view, cam):
         """
@@ -545,6 +556,10 @@ class GameScene(BaseScene):
             rect = weapon.attack_rect(self.player.hurtbox.center, self.player.facing)
             pygame.draw.rect(view, (255, 0, 255), rect.move(*off), width=1)
 
+        # Projectile hitboxes
+        for projectile in self.projectiles:
+            pygame.draw.rect(view, (255, 60, 60), projectile.hitbox.move(*off), width=1)
+
     def _tile_name(self, row, col):
         """
         Return the readable name of a tile at a given grid position,
@@ -604,6 +619,7 @@ class GameScene(BaseScene):
             f"camera ({cam.x:.0f}, {cam.y:.0f})  zoom {cam.zoom:.2f}",
             f"mouse grid ({mrow:.2f}, {mcol:.2f})  {self._tile_name(mrow, mcol)}",
             f"enemies {len(self.enemies)}",
+            f"projectiles {len(self.projectiles)}",
             "F3: toggle debug",
         ]
         for i, line in enumerate(lines):
@@ -622,4 +638,9 @@ def main_game(screen):
     audio.load_sound("inventory_close", "inventory_close.ogg")
     audio.load_sound("menu_select", "menu_select.ogg")
 
-    return GameScene(screen, audio=audio).run()
+
+    game = GameScene(screen, audio=audio)
+    game.FPS = load_settings()["graphics"]["fps_limit"]
+    game.pause_menu.enable_graphics(SETTINGS_PATH)
+
+    return game.run()

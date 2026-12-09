@@ -4,6 +4,13 @@ from enum import Enum, auto
 
 import pygame
 
+from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH
+from src.settings_config import (
+    SUPPORTED_FPS,
+    SUPPORTED_RESOLUTIONS,
+    load_settings,
+    save_graphics_settings,
+)
 from src.ui import ui_helpers as ui
 
 
@@ -29,13 +36,72 @@ class PauseMenu:
         self.title_font = pygame.font.Font(None, 42)
         self.font = pygame.font.Font(None, 30)
         self.small_font = pygame.font.Font(None, 21)
+        self.graphics_path = None
+        self.graphics = None
+
+
+    def enable_graphics(self, path):
+        self.graphics_path = path
+        self.graphics = load_settings(path)["graphics"]
+
+    def _handle_graphics_key(self, key):
+        graphics = self.graphics
+
+        if graphics is None:
+            return False
+
+        if key == pygame.K_r:
+            resolution = (graphics["width"], graphics["height"])
+            index = SUPPORTED_RESOLUTIONS.index(resolution)
+
+            width, height = SUPPORTED_RESOLUTIONS[
+                (index + 1) % len(SUPPORTED_RESOLUTIONS)
+            ]
+
+            graphics["width"] = width
+            graphics["height"] = height
+
+        elif key == pygame.K_f:
+            graphics["fullscreen"] = not graphics["fullscreen"]
+
+        elif key == pygame.K_p:
+            index = SUPPORTED_FPS.index(graphics["fps_limit"])
+
+            graphics["fps_limit"] = SUPPORTED_FPS[
+                (index + 1) % len(SUPPORTED_FPS)
+            ]
+
+        elif key == pygame.K_g:
+            graphics.update(
+                width=SCREEN_WIDTH,
+                height=SCREEN_HEIGHT,
+                fullscreen=False,
+                fps_limit=60,
+            )
+
+        else:
+            return False
+
+        save_graphics_settings(
+            graphics["width"],
+            graphics["height"],
+            graphics["fullscreen"],
+            graphics["fps_limit"],
+            path=self.graphics_path,
+        )
+
+        return True
 
     def reset(self):
         """Put the highlight back on Continue. Call whenever the menu is opened."""
         self.selected_index = 0
 
+
     def handle_event(self, event, screen_size):
         """Return a PauseAction when a button is activated, otherwise None."""
+        if event.type == pygame.KEYDOWN and self._handle_graphics_key(event.key):
+            return None
+
         if self.audio is not None and event.type == pygame.KEYDOWN:
             if event.key == pygame.K_LEFT:
                 self.audio.set_volume(self.audio.master_volume - 0.1)
@@ -129,6 +195,33 @@ class PauseMenu:
                 self.small_font,
                 (185, 179, 169),
                 (panel.centerx, panel.bottom + 78),
+                centered=True,
+            )
+
+            if self.graphics is not None:
+                self._draw_graphics_settings(surface, panel)
+
+    def _draw_graphics_settings(self, surface, panel):
+        graphics = self.graphics
+        width = graphics["width"]
+        height = graphics["height"]
+        fps = graphics["fps_limit"]
+        mode = "Fullscreen" if graphics["fullscreen"] else "Windowed"
+
+        lines = (
+            "Graphics Settings",
+            f"{width} x {height} | {mode} | {fps} FPS",
+            "R: Resolution | F: Fullscreen | P: FPS | G: Defaults",
+            "Restart game to apply graphics changes",
+        )
+
+        for index, text in enumerate(lines):
+            ui.draw_label(
+                surface,
+                text,
+                self.small_font,
+                (240, 221, 177),
+                (panel.centerx, panel.bottom + 108 + index * 24),
                 centered=True,
             )
 

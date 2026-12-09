@@ -61,6 +61,11 @@ class IsoGrid:
     def is_walkable(self, px, py):
         return self.tileset.is_walkable(self.tile_at(px, py))
 
+    def blocks_projectiles(self, px, py):
+        """True over the map edge (void) or a sight-blocking tile, e.g. a large rock."""
+        tile = self.tile_at(px, py)
+        return tile == Tile.VOID or self.tileset.is_sight_blocking(tile)
+
     # ---------- drawing (moved here from main.py) ----------
     def render(self, background_color=(0, 0, 0)):
         """Pre-render the whole map to one surface so each frame is a single blit."""
