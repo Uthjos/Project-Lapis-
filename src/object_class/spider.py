@@ -14,7 +14,7 @@ class Spider(SpriteEnemy):
     ANCHOR = (40, 71)  # under the body, between the legs
     SHEETS: ClassVar[dict[str, tuple[str, list[int], bool]]] = {
         "idle": ("spider-idle-sheet.png", [900, 520, 1060, 520], True),
-        "walk": ("spider-walk-sheet.png", [170, 160, 170, 170, 160, 80, 90], True),
+        "walk": ("spider-walk-sheet.png", [42, 40, 42, 42, 40, 20, 22], True),
         # Frames 0-3 (rearing up) are held a little longer than in the pack (90, 70, 60, 50)
         # so the bite on frame 4 is telegraphed long enough to dodge.
         "attack": ("spider-attack-sheet.png", [110, 90, 70, 50, 80, 80, 80, 90, 90], False),
