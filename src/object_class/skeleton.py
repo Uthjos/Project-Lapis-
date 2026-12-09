@@ -31,7 +31,7 @@ class Skeleton(SpriteEnemy):
 
     HURTBOX_SIZE = (28, 56)
     STATS: ClassVar[dict] = {
-        "health": 45,
+        "base_health": 45,
         "speed": 1.5,
         "damage": 10,
         "aggro_range": 240,

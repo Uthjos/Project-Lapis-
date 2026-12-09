@@ -32,7 +32,7 @@ class Spider(SpriteEnemy):
 
     HURTBOX_SIZE = (52, 54)  # wide; tall enough that the health bar clears the body
     STATS: ClassVar[dict] = {
-        "health": 22,
+        "base_health": 22,
         "speed": 2.2,
         "damage": 6,
         "aggro_range": 280,

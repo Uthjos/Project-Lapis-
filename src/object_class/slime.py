@@ -45,7 +45,7 @@ class Slime(SpriteEnemy):
 
     HURTBOX_SIZE = (32, 24)  # the slime is shorter than a 32x32 body
     STATS: ClassVar[dict] = {
-        "health": 30,
+        "base_health": 30,
         "speed": 4.0,
         "damage": 8,
         "aggro_range": 260,
@@ -60,37 +60,3 @@ class Slime(SpriteEnemy):
             super()._step_toward(target)
         else:
             self.velocity.update(0, 0)
-
-    def update(self, player, now):
-        dt = 0 if self._last_now is None else min(now - self._last_now, 100)
-        self._last_now = now
-
-        # Face the player, except while committed to an attack.
-        if self.is_alive() and self.state not in (
-            EnemyState.WINDUP,
-            EnemyState.COOLDOWN,
-        ):
-            self.facing_right = player.hurtbox.centerx >= self.hurtbox.centerx
-
-        super().update(player, now)
-        self.anim.update(dt)
-        if self.state == EnemyState.COOLDOWN and self.anim.finished:
-            self.anim.play(self.animations["idle"])
-
-    # ---------- drawing
-    def draw(self, surface, offset=(0, 0)):
-        img = self.anim.image
-        ax, ay = self.ANCHOR
-        if self.facing_right != self.SPRITE_FACES_RIGHT:
-            img = pygame.transform.flip(img, True, False)
-            ax = img.get_width() - ax
-        if self.state == EnemyState.DEAD and self.anim.finished:
-            faded = (self._now - self.state_start) - self.animations["death"].total_ms
-            img = img.copy()
-            img.set_alpha(max(0, int(255 * (1 - faded / self.FADE_MS))))
-
-        # add offset created from camera
-        ox, oy = offset
-
-        # Entity x, y is the top-left of its 32x32 body, so the feet are at (x + 16, y + 32).
-        surface.blit(img, (round(self.x + 16 - ax + ox), round(self.y + 32 - ay + oy)))

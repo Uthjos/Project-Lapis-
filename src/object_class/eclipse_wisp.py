@@ -62,7 +62,7 @@ class EclipseWisp(SpriteEnemy):
 
     HURTBOX_SIZE = (36, 70)  # includes the hover gap, so the health bar clears the tendrils
     STATS: ClassVar[dict] = {
-        "health": 20,
+        "base_health": 20,
         "speed": 1.2,
         "damage": 9,
         "aggro_range": 320,
