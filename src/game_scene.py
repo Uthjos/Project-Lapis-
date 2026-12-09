@@ -227,6 +227,8 @@ class GameScene(BaseScene):
                     self.audio.play_sound("inventory_close")
         elif _is_key(event, pygame.K_1) and not self.frozen:
             self._cast_fireball()
+        elif _is_key(event, pygame.K_SPACE) and not self.frozen:
+            self.player.start_dash(self.now)
         elif event.type == pygame.MOUSEWHEEL and not self.frozen:
             self.camera.change_zoom(1.1 ** event.y)
         elif self.inventory_open:
@@ -339,6 +341,11 @@ class GameScene(BaseScene):
         if self.player.attacking:   # rooted until the swing finishes
             return False
 
+        if self.player.dashing(self.now):
+            speed = self.player.DASH_DISTANCE / (self.player.DASH_MS / 1000)  # tiles per second
+            drow, dcol = self.player.dash_dir
+            return self.player.move(drow * speed * dt, dcol * speed * dt)
+
         keys = pygame.key.get_pressed()
 
         drow = 0
@@ -364,9 +371,13 @@ class GameScene(BaseScene):
         dcol /= length
 
         # PLAYER_SPEED is measured in grid tiles per second.
+        speed = self.player.stat.affect_speed
+        if keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]:
+            speed *= self.player.SPRINT_MULTIPLIER
+
         return self.player.move(
-            drow * self.player.stat.affect_speed * dt,
-            dcol * self.player.stat.affect_speed * dt
+            drow * speed * dt,
+            dcol * speed * dt
         )
 
     def _handle_mouse_attack(self):
