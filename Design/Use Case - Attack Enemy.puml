@@ -1,0 +1,57 @@
+@startuml
+title UC-1: Player Attacks an Enemy
+left to right direction
+skinparam packageStyle rectangle
+
+actor Player <<primary>>
+actor "Player Character" as Hero <<primary>>
+actor "Enemy NPC" as Enemy <<secondary>>
+
+rectangle "Project Lapis" {
+  usecase "Attack an Enemy" as Attack
+  usecase "Move Toward Enemy" as Move
+  usecase "Swing Weapon\n(aimed at the mouse)" as Swing
+  usecase "Check Attack Range\n(weapon hitbox)" as Range
+  usecase "Apply Damage\n(weapon damage x attack multiplier)" as Damage
+  usecase "Stagger Enemy" as Stagger
+  usecase "Miss\n(enemy not in range)" as Miss
+  usecase "Take Damage Without Stagger" as NoStagger
+}
+
+Player --> Attack
+Hero --> Attack
+Attack --> Enemy
+
+Attack ..> Move : <<include>>
+Attack ..> Swing : <<include>>
+Swing ..> Range : <<include>>
+Range ..> Damage : <<include>>
+
+Miss .> Range : <<extend>>\n[4b: not in range]
+Stagger .> Damage : <<extend>>\n[enemy can stagger]
+NoStagger .> Damage : <<extend>>\n[5c: no stagger]
+
+note right of Attack
+  Preconditions
+  - The player can move and act
+    (game not paused, inventory closed)
+  - A weapon is equipped and off cooldown
+
+  Main flow
+  1. Player moves the character toward an enemy
+  2. Player presses / holds the attack button
+  3. Character attacks toward the mouse
+  4. The enemy is in range of the attack
+  5. The enemy loses health and is staggered
+
+  Alternate flows
+  4b. Enemy not in range: no damage
+  5b. Enemy does not change (already dead)
+  5c. Enemy loses health but is not staggered
+
+  Postcondition
+  - Player can follow up with another attack
+    or any other action
+end note
+
+@enduml
