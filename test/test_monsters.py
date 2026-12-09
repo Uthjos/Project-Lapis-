@@ -99,7 +99,7 @@ def test_monster_is_an_enemy_with_its_stats(monster_assets, monster):
 
     assert isinstance(enemy, Enemy)
     assert enemy.variant == monster.variant_names()[-1]
-    assert enemy.max_health == monster.STATS["health"]
+    assert enemy.max_health == monster.STATS["base_health"]
     assert enemy.damage == monster.STATS["damage"]
     assert enemy.hurtbox.size == monster.HURTBOX_SIZE
 
