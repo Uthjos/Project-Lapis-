@@ -10,7 +10,7 @@ from src.iso_math.tile_set import Tile, TileSet, TileType
 from src.map_gen import VoronoiMapGenerator
 from src.object_class.character import Character
 from src.object_class.entity import FOOT_RADIUS
-from src.object_class.slime import Slime
+from src.object_class.monster_spawner import load_monster_assets, spawn_monsters
 from src.object_class.starting_items import give_starting_items
 from src.pause_menu import PauseAction, PauseMenu
 from src.scene_base import BaseScene
@@ -26,10 +26,9 @@ DEBUG_OVERLAY = False
 
 SPRITE_DIR = Path(__file__).resolve().parent / "assets" / "sprites"
 TILE_DIR = Path(__file__).resolve().parent / "assets" / "tiles"
-SLIME_DIR = SPRITE_DIR / "Crypt Slime" / "Sprite Sheets"
 CHARACTER_DIR = SPRITE_DIR / "Adventurer"
-SLIME_COUNT = 4
-SLIME_MIN_DISTANCE = 4  # tiles (Manhattan) from the player spawn and from each other
+ENEMY_COUNT = 4
+ENEMY_MIN_DISTANCE = 4  # tiles (Manhattan) from the player spawn and from each other
 
 
 # Slash info will move to weapon
@@ -112,14 +111,12 @@ def draw_health_bar(screen, entity, cam):
     pygame.draw.rect(screen, (0, 0, 0), bar_rect, width=1)
 
 
-def generate_enemies(grid, spawn_tiles):
-    """One slime on each (row, col) in spawn_tiles."""
-    enemies_list = []
-    for row, col in spawn_tiles:
-        slime = Slime(row, col)
-        slime.set_collision_map(grid)
-        enemies_list.append(slime)
-    return enemies_list
+def generate_enemies(grid, spawn_tiles, rng=None):
+    """One random monster on each (row, col) in spawn_tiles (see monster_spawner.SPAWN_TABLE).
+
+    Pass a seed or random.Random as rng to get the same monsters again.
+    """
+    return spawn_monsters(grid, spawn_tiles, rng=rng)
 
 
 def load_sprite(filename):
@@ -150,7 +147,7 @@ class GameScene(BaseScene):
 
         # Load assets.
         TILESET.load(load_environment_tile, TILE_SCALE)
-        Slime.load_assets(SLIME_DIR)
+        load_monster_assets(SPRITE_DIR)
         Character.load_assets(CHARACTER_DIR)
         self.slash_image = pygame.image.load(str(ACTIONS_DIR / SLASH_FILE)).convert_alpha()
 
@@ -164,10 +161,11 @@ class GameScene(BaseScene):
         self.player.set_collision_map(self.grid)
         give_starting_items(self.player)
 
-        slime_tiles = self.stage.pick_spawn_tiles(
-            SLIME_COUNT, rng=self.stage.seed, min_distance=SLIME_MIN_DISTANCE
+        enemy_tiles = self.stage.pick_spawn_tiles(
+            ENEMY_COUNT, rng=self.stage.seed, min_distance=ENEMY_MIN_DISTANCE
         )
-        self.enemies = generate_enemies(self.grid, slime_tiles)
+        # Seeded from the stage, so the same seed brings back the same monsters.
+        self.enemies = generate_enemies(self.grid, enemy_tiles, rng=f"{self.stage.seed}:monsters")
         self.inventory_ui = InventoryUI(self.player.inventory, self.player)
         self.pause_menu = PauseMenu(audio=self.audio)
         self.inventory_open = False

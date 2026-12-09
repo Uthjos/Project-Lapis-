@@ -36,6 +36,14 @@ def slime_assets(screen):
 
 
 @pytest.fixture
+def monster_assets(screen):
+    """Sprite sheets of every monster in the spawn table, loaded once into their classes."""
+    from src.object_class.monster_spawner import load_monster_assets
+
+    load_monster_assets(SPRITE_DIR)
+
+
+@pytest.fixture
 def character_assets(screen):
     """Adventurer sprite sheets loaded once into the class."""
     from src.object_class.character import Character
