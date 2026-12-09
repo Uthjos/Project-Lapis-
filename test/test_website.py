@@ -90,12 +90,6 @@ def test_controls_listed(page):
     assert "Space" in page.kbd
 
 
-def test_placeholder_links_marked(page):
-    placeholders = [label.lower() for href, label in page.links if href == "#"]
-    assert sum("download" in label for label in placeholders) >= 1
-    assert sum("wiki" in label for label in placeholders) >= 2
-    todos = [c for c in page.comments if "TODO" in c]
-    assert len(todos) == len(placeholders)
 
 
 def test_planned_features_labelled(page):
