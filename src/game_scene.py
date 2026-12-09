@@ -9,6 +9,7 @@ from src.iso_math.tile_set import Tile, TileSet, TileType
 from src.map_gen import VoronoiMapGenerator
 from src.object_class.character import Character
 from src.object_class.entity import FOOT_RADIUS
+from src.object_class.fire_ball import FireBall
 from src.object_class.monster_spawner import load_monster_assets, spawn_monsters
 from src.object_class.starting_items import give_starting_items
 from src.pause_menu import PauseAction, PauseMenu
@@ -16,7 +17,7 @@ from src.scene_base import BaseScene
 from src.scenes import Scene
 from src.settings_config import SETTINGS_PATH, load_settings
 from src.ui.inventory_ui import InventoryUI
-from src.ux.attack_mapping import MouseTarget
+from src.ux.attack_mapping import MouseTarget, aoe_tiles
 from src.ux.audio_manager import AudioManager
 from src.ux.zones import AreaZone
 
@@ -413,13 +414,17 @@ class GameScene(BaseScene):
                     self.audio.play_sound("enemy_death")
 
     def _cast_fireball(self):
-        """Key 1: drop a lingering fire area on the tile under the mouse."""
+        """Key 1: throw a fireball at the mouse; it bursts into a fire area where it lands."""
         if self.now - self.last_fireball < FIREBALL_COOLDOWN_MS:
             return
         self.last_fireball = self.now
         target = MouseTarget.from_screen(pygame.mouse.get_pos(), self.camera, self.grid)
-        tiles = target.create_aoe(False, FIREBALL_RADIUS, FIREBALL_SPREAD, grid=self.grid)
-        self.zones.append(AreaZone(tiles, self.now))
+        self.projectiles.append(
+            FireBall(
+                self.player.hurtbox.center, (target.x, target.y),
+                grid=self.grid, owner=self.player,
+            )
+        )
 
     def _update_zones(self):
         targets = [self.player, *self.enemies]  # remove the player to avoid friendly fire
@@ -455,9 +460,20 @@ class GameScene(BaseScene):
 
 
     def _update_projectiles(self):
-        """Move every projectile; enemy projectiles can hit the player. Drop finished ones."""
+        """Move every projectile and drop finished ones.
+
+        The player's projectiles hit enemies; enemy projectiles hit the player.
+        A fireball that has stopped bursts into a fire zone where it landed.
+        """
         for projectile in self.projectiles:
-            projectile.update(self.now, (self.player,))
+            targets = self.enemies if projectile.owner is self.player else (self.player,)
+            projectile.update(self.now, targets)
+            if isinstance(projectile, FireBall) and projectile.burst_point is not None:
+                row, col = self.grid.world_to_grid(*projectile.burst_point)
+                center = (math.floor(row + 0.5), math.floor(col + 0.5))
+                tiles = aoe_tiles(center, FIREBALL_RADIUS, FIREBALL_SPREAD, grid=self.grid)
+                self.zones.append(AreaZone(tiles, self.now))
+                projectile.burst_point = None  # only burst once
         self.projectiles = [p for p in self.projectiles if not p.finished]
 
     # ---------- draw helpers
