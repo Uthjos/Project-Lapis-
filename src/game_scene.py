@@ -336,6 +336,9 @@ class GameScene(BaseScene):
     def _handle_movement(self, dt):
         """Move and turn the player using WASD in isometric grid coordinates."""
 
+        if self.player.attacking:   # rooted until the swing finishes
+            return False
+
         keys = pygame.key.get_pressed()
 
         drow = 0
@@ -362,8 +365,8 @@ class GameScene(BaseScene):
 
         # PLAYER_SPEED is measured in grid tiles per second.
         return self.player.move(
-            drow * PLAYER_SPEED * dt,
-            dcol * PLAYER_SPEED * dt
+            drow * self.player.stat.affect_speed * dt,
+            dcol * self.player.stat.affect_speed * dt
         )
 
     def _handle_mouse_attack(self):
