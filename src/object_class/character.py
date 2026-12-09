@@ -93,11 +93,43 @@ class Character(Entity):
         self.action = action
 
     def equip_item(self, item):
+        if not isinstance(item, Weapon):
+            return False
         if not self.inventory.has_item(item):
             return False
         self.equipped_item = item
         return True
+    def unequip_item(self):
+        # Remove the equipped weapon without removing it from inventory
+        if self.equipped_item is None:
+            return False
 
+        self.equipped_item = None
+        return True
+
+    def use_potion(self, item):
+        # Check that the potion is in the inventory
+        if not self.inventory.has_item(item):
+            return False
+
+        if item.item_type != "consumable":
+            return False
+
+        healing = getattr(item, "health", 0)
+
+        # Only support healing potions for now
+        if healing <= 0:
+            return False
+
+        # Do not waste a potion at full health
+        if self.health >= self.max_health:
+            return False
+
+        # Restore health without going over max health
+        self.health = min(self.health + healing, self.max_health)
+
+        self.inventory.remove_item(item)
+        return True
     def attack(self, targets, now, facing):
         weapon = self.equipped_item
         if not isinstance(weapon, Weapon) or not weapon.use(now):

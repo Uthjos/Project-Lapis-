@@ -2,6 +2,7 @@
 
 import pygame
 
+from src.object_class.weapon import Weapon
 from src.ui import ui_helpers as ui
 
 
@@ -74,6 +75,46 @@ class InventoryUI:
             self.message = "Your inventory is empty."
             return False
         item = items[self.selected_index]
+
+        # Use a potion instead of equipping it
+        if item.item_type == "consumable":
+            if getattr(item, "health", 0) <= 0:
+                self.message = "This potion is not supported yet."
+                return False
+
+            if self.character.health >= self.character.max_health:
+                self.message = "Your health is already full."
+                return False
+
+            old_health = self.character.health
+
+            if self.character.use_potion(item):
+                restored = self.character.health - old_health
+                self.message = f"Restored {restored} health."
+
+                # Update selection after removing the potion
+                remaining = self.inventory.get_items()
+                self.selected_index = (
+                    min(self.selected_index, len(remaining) - 1)
+                    if remaining else None
+                )
+                self.scroll_offset = 0
+                return True
+
+            self.message = "Unable to use potion."
+            return False
+
+        # Only weapons can be equipped
+        if not isinstance(item, Weapon):
+            self.message = "This item cannot be equipped."
+            return False
+
+        # Unequip the weapon if it is already equipped
+        if item is self.character.equipped_item and self.character.unequip_item():
+            self.message = f"Unequipped {item.name}."
+            return True
+
+
         if self.character.equip_item(item):
             self.message = f"Equipped {item.name}."
             return True
@@ -127,6 +168,18 @@ class InventoryUI:
     def _draw_footer(self, surface, panel):
         equipped = getattr(self.character, "equipped_item", None)
         equipped_name = equipped.name if equipped else "None"
+
+        # Change the button depending on the selected item
+        button_text = "Equip (E)"
+        items = self.inventory.get_items()
+
+        if items and self.selected_index is not None:
+            selected = items[self.selected_index]
+
+            if selected.item_type == "consumable":
+                button_text = "Use (E)"
+            elif selected is equipped:
+                button_text = "Unequip (E)"
         ui.draw_label(
             surface,
             f"Equipped: {equipped_name}",
@@ -141,7 +194,7 @@ class InventoryUI:
         )
         ui.draw_label(
             surface,
-            "Equip (E)",
+            button_text,
             self.small_font,
             (255, 245, 221),
             self.equip_button.center,
