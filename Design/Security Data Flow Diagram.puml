@@ -1,0 +1,125 @@
+@startuml
+title Project Lapis - Security Data Flow Diagram
+left to right direction
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam rectangle {
+  BorderColor #555555
+}
+skinparam usecase {
+  BackgroundColor #EAF2EA
+  BorderColor #4F7A55
+}
+skinparam database {
+  BackgroundColor #FFF6E0
+  BorderColor #A07B2B
+}
+skinparam frame {
+  BorderColor #CF543F
+  BorderStyle dashed
+  FontColor #CF543F
+}
+
+' ---------- external entities
+rectangle "Player" as Player #F2F2F2
+rectangle "Developer\n(item editor)" as Dev #F2F2F2
+rectangle "Contributor" as Contrib #F2F2F2
+rectangle "Downloader\n(new player)" as Downloader #F2F2F2
+
+' ---------- TB1: player's computer
+frame "TB1  Player's computer (offline, no network at runtime)" {
+
+  frame "TB2  Game process (ProjectLapis.exe)" {
+    usecase "1.0\nHandle input\n(pygame events)" as P1
+    usecase "2.0\nRun game\n(scene, combat, AI)" as P2
+    usecase "3.0\nLoad settings\n(validate, fall back\nto defaults)" as P3
+    usecase "4.0\nSave settings\n(pause menu)" as P4
+    usecase "5.0\nLoad items\n(weapon / potion\nfactories)" as P5
+    usecase "6.0\nLoad assets\n(a missing sound\ndoes not crash)" as P6
+  }
+
+  frame "TB3  User profile folder" {
+    database "D1  (home folder)/.project_lapis/\nsettings.json" as D1
+  }
+
+  frame "TB4  Install folder (_internal)" {
+    database "D2  weapons.json\npotions.json" as D2
+    database "D3  sprites, sounds,\nanimation JSON" as D3
+  }
+}
+
+' ---------- developer tooling
+frame "TB5  Developer machine" {
+  usecase "7.0\nEdit items\n(validate_item)" as P7
+}
+
+' ---------- GitHub
+frame "TB6  GitHub" {
+  database "D4  Repository\n(main branch)" as D4
+  usecase "8.0\nCI pipeline\n(ruff + pytest)" as P8
+  usecase "9.0\nRelease build\n(PyInstaller)" as P9
+  database "D5  GitHub Releases\n(zip)" as D5
+}
+
+' ---------- runtime flows
+Player --> P1 : key / mouse events
+P1 --> P2 : actions\n(move, attack, menu)
+P2 --> Player : rendered frames,\nsound
+
+D1 --> P3 : settings JSON
+P3 --> P2 : validated\naudio + graphics
+P2 --> P4 : volume, mute,\nresolution, FPS
+P4 --> D1 : settings JSON\n(only file written)
+
+D2 --> P5 : item definitions
+P5 --> P2 : Weapon / Potion objects
+D3 --> P6 : image + sound files
+P6 --> P2 : surfaces, sounds
+
+' ---------- development flows
+Dev --> P7 : item name + stats
+P7 --> D2 : validated JSON\n(rejects bad values)
+Contrib --> P8 : pull request
+P8 --> D4 : merge only if\nlint + tests pass
+D4 --> P9 : version tag
+P9 --> D5 : Windows zip
+D5 --> Downloader : download
+Downloader --> D2 : unzip\n(installs D2, D3, exe)
+
+' ---------- security notes
+note bottom of P3
+  Mitigated: a corrupt or edited settings.json
+  cannot crash the game - unknown values,
+  wrong types and unsupported resolutions
+  are replaced with defaults.
+end note
+
+note bottom of D2
+  Gap: the factories load item JSON
+  without validate_item, so a hand-edited
+  file is trusted. Validation only runs
+  in the item editor.
+end note
+
+note bottom of D5
+  Gap: the release zip is not code-signed
+  and has no published checksum, so users
+  cannot verify the download.
+end note
+
+note top of P8
+  Mitigated: changes reach main only
+  through reviewed pull requests that
+  pass ruff and the test suite.
+end note
+
+legend bottom right
+  |= Symbol |= Meaning |
+  | Grey rectangle | External entity |
+  | Green ellipse | Process |
+  | Yellow cylinder | Data store |
+  | Red dashed frame | Trust boundary (TB) |
+  No personal data is collected, stored or sent.
+endlegend
+
+@enduml
