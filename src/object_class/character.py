@@ -7,6 +7,7 @@ from src.animation.animation_stack import Action, SpriteDirection
 from src.animation.sprite_animation import Animation, AnimationPlayer, load_strip
 from src.object_class.entity import Entity
 from src.object_class.inventory import Inventory
+from src.object_class.stats import EntityStat
 from src.object_class.weapon import Weapon
 
 
@@ -33,6 +34,16 @@ class Character(Entity):
         (1, 0): "right",
     }
 
+    BASE_STATS: ClassVar[dict[str, float | int]] = {
+        "base_level": 1,
+        "base_health": 100,
+        "base_mana": 100,
+        "base_equip_load": 20.0,
+        "base_atk": 30,
+        "base_matk": 30,
+        "base_speed": 3
+    }
+
     animations: ClassVar[dict[tuple[str, str], Animation]] = {}
 
     @classmethod
@@ -49,6 +60,19 @@ class Character(Entity):
 
     def __init__(self, row=0.0, col=0.0, health=100):
         super().__init__(row, col, health)
+
+        self.stat = EntityStat(
+            level=self.BASE_STATS["base_level"],
+            base_health=self.BASE_STATS["base_health"],
+            base_mana=self.BASE_STATS["base_mana"],
+            base_speed=self.BASE_STATS["base_speed"],
+            base_atk=self.BASE_STATS["base_atk"],
+            base_matk=self.BASE_STATS["base_matk"],
+            base_equip_load=self.BASE_STATS["base_equip_load"],
+            stats=None,
+            available_point=0
+        )
+
         self.direction = SpriteDirection.S
         self.action = Action.IDLE
         self.inventory = Inventory()
@@ -69,11 +93,43 @@ class Character(Entity):
         self.action = action
 
     def equip_item(self, item):
+        if not isinstance(item, Weapon):
+            return False
         if not self.inventory.has_item(item):
             return False
         self.equipped_item = item
         return True
+    def unequip_item(self):
+        # Remove the equipped weapon without removing it from inventory
+        if self.equipped_item is None:
+            return False
 
+        self.equipped_item = None
+        return True
+
+    def use_potion(self, item):
+        # Check that the potion is in the inventory
+        if not self.inventory.has_item(item):
+            return False
+
+        if item.item_type != "consumable":
+            return False
+
+        healing = getattr(item, "health", 0)
+
+        # Only support healing potions for now
+        if healing <= 0:
+            return False
+
+        # Do not waste a potion at full health
+        if self.health >= self.max_health:
+            return False
+
+        # Restore health without going over max health
+        self.health = min(self.health + healing, self.max_health)
+
+        self.inventory.remove_item(item)
+        return True
     def attack(self, targets, now, facing):
         weapon = self.equipped_item
         if not isinstance(weapon, Weapon) or not weapon.use(now):

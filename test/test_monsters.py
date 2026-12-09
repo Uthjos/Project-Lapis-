@@ -135,30 +135,30 @@ def test_attack_lands_after_the_windup(monster_assets):
     assert player.damage_taken == Skeleton.STATS["damage"]
 
 
-def _opaque_x_range(surface):
-    rect = surface.get_bounding_rect()
-    return rect.left, rect.right
-
-
-def test_wisp_art_is_flipped_when_facing_right(monster_assets):
+def test_wisp_art_is_mirrored_when_facing_right(monster_assets):
     wisp = EclipseWisp(0, 0)
     wisp._set_state(EnemyState.WINDUP, 0)
-    wisp.anim.index = 4  # the frame where the bolt sticks out in front of the eye
-    feet_x = wisp.x + 16 + 150  # where the feet land on screen with the offset below
+    wisp.anim.index = 3  # tendrils flung out: a clearly lopsided frame
+    feet_x = 150
+    offset = (feet_x - (wisp.x + 16), 150)  # puts the feet at x = 150 on the surface
 
     drawn = {}
     for facing_right in (False, True):
-        surface = pygame.Surface((300, 300), pygame.SRCALPHA)
+        surface = pygame.Surface((2 * feet_x, 300), pygame.SRCALPHA)
         wisp.facing_right = facing_right
-        wisp.draw(surface, (150, 150))
-        drawn[facing_right] = _opaque_x_range(surface)
+        wisp.draw(surface, offset)
+        drawn[facing_right] = surface
 
-    # Facing left (the art's own direction) the bolt reaches far left of the feet;
-    # facing right it must reach just as far to the right instead.
-    left, right = drawn[False]
-    assert feet_x - left > right - feet_x
-    left, right = drawn[True]
-    assert right - feet_x > feet_x - left
+    # Mirroring the whole surface around the feet must turn one into the other exactly.
+    mirrored = pygame.transform.flip(drawn[False], True, False)
+    assert pygame.image.tobytes(mirrored, "RGBA") == pygame.image.tobytes(drawn[True], "RGBA")
+    assert pygame.image.tobytes(drawn[False], "RGBA") != pygame.image.tobytes(drawn[True], "RGBA")
+
+    # The art itself faces left (the bolt leaves on the left), so facing left is unflipped.
+    expected = pygame.Surface((2 * feet_x, 300), pygame.SRCALPHA)
+    ax, ay = EclipseWisp.ANCHOR
+    expected.blit(wisp.anim.image, (feet_x - ax, wisp.y + 32 + 150 - ay))
+    assert pygame.image.tobytes(expected, "RGBA") == pygame.image.tobytes(drawn[False], "RGBA")
 
 
 def test_unknown_variant_lists_the_valid_ones(monster_assets):

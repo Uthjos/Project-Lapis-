@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pygame
 
-from src.audio_manager import AudioManager
 from src.camera.camera import Camera
 from src.iso_math.iso_grid import IsoGrid
 from src.iso_math.tile_set import Tile, TileSet, TileType
@@ -18,8 +17,14 @@ from src.scenes import Scene
 from src.settings_config import SETTINGS_PATH
 from src.ui.inventory_ui import InventoryUI
 from src.ux.attack_mapping import MouseTarget
+from src.ux.audio_manager import AudioManager
+from src.ux.zones import AreaZone
 
 PLAYER_SPEED = 3
+FIREBALL_COOLDOWN_MS = 3000
+FIREBALL_RADIUS = 1
+FIREBALL_SPREAD = 1
+FIREBALL_COLOR = (255, 110, 20)
 ATTACK_DURATION = 2000
 FPS = 60
 DEBUG_OVERLAY = False
@@ -70,7 +75,9 @@ TILESET = TileSet(
         Tile.DARK_DIRT: TileType("dark", "Dark_Dirt_Tile.png", walkable=True),
         Tile.SMALL_ROCK: TileType("small_rock", "Small_Rock_Tile.png", walkable=True),
         Tile.MEDIUM_ROCK: TileType("medium_rock", "Med_Rock_Tile.png", walkable=True),
-        Tile.LARGE_ROCK: TileType("large_rock", "Large_Rock_Tile.png", walkable=False),
+        Tile.LARGE_ROCK: TileType(
+            "large_rock", "Large_Rock_Tile.png", walkable=False, sight_blocking=True
+        ),  # sight_blocking also stops projectiles
     }
 )
 
@@ -166,8 +173,9 @@ class GameScene(BaseScene):
         )
         # Seeded from the stage, so the same seed brings back the same monsters.
         self.enemies = generate_enemies(self.grid, enemy_tiles, rng=f"{self.stage.seed}:monsters")
+        self.projectiles = []  # in flight; the scene owns them, so they outlive their shooter
         self.inventory_ui = InventoryUI(self.player.inventory, self.player)
-        self.pause_menu = PauseMenu(audio=self.audio)
+        self.pause_menu = PauseMenu()
         self.inventory_open = False
         self.pause_open = False
 
@@ -181,6 +189,10 @@ class GameScene(BaseScene):
 
         # attack being held or not
         self.attack_held = False
+
+        # lingering spell areas (fireball)
+        self.zones = []
+        self.last_fireball = -FIREBALL_COOLDOWN_MS
 
         # reimplementation of debug
         self.debug = DEBUG_OVERLAY
@@ -214,6 +226,8 @@ class GameScene(BaseScene):
                     self.audio.play_sound("inventory_open")
                 else:
                     self.audio.play_sound("inventory_close")
+        elif _is_key(event, pygame.K_1) and not self.frozen:
+            self._cast_fireball()
         elif event.type == pygame.MOUSEWHEEL and not self.frozen:
             self.camera.change_zoom(1.1 ** event.y)
         elif self.inventory_open:
@@ -253,6 +267,7 @@ class GameScene(BaseScene):
         # background: negative offset also handles zoomed-out views bigger than the map
         view.blit(self.background, (-cam.ix, -cam.iy))
 
+        self._draw_zones(view, cam)
         self._draw_characters(view, cam)
         for enemy in self.enemies:
             if enemy.is_alive():
@@ -269,6 +284,7 @@ class GameScene(BaseScene):
         # zoom less than 1, shrinks world
         scaled = pygame.transform.scale(view, (round(w * cam.zoom), round(h * cam.zoom)))
         self.screen.blit(scaled, (0, 0))
+        self._draw_player_health()
 
         if self.debug:
             self._draw_debug_hud()
@@ -382,8 +398,33 @@ class GameScene(BaseScene):
                 if any(not enemy.is_alive() for enemy in hits):
                     self.audio.play_sound("enemy_death")
 
+    def _cast_fireball(self):
+        """Key 1: drop a lingering fire area on the tile under the mouse."""
+        if self.now - self.last_fireball < FIREBALL_COOLDOWN_MS:
+            return
+        self.last_fireball = self.now
+        target = MouseTarget.from_screen(pygame.mouse.get_pos(), self.camera, self.grid)
+        tiles = target.create_aoe(False, FIREBALL_RADIUS, FIREBALL_SPREAD, grid=self.grid)
+        self.zones.append(AreaZone(tiles, self.now))
+
+    def _update_zones(self):
+        targets = [self.player, *self.enemies]  # remove the player to avoid friendly fire
+        for zone in self.zones:
+            zone.update(self.now, targets)
+        self.zones = [z for z in self.zones if not z.expired(self.now)]
+
+    def _draw_zones(self, view, cam):
+        for zone in self.zones:
+            fade = max(0.0, 1 - (self.now - zone.start) / zone.duration_ms)
+            overlay = pygame.Surface(view.get_size(), pygame.SRCALPHA)
+            for r, c in zone.tiles:
+                points = [(x - cam.ix, y - cam.iy) for x, y in self.grid.tile_diamond(r, c)]
+                pygame.draw.polygon(overlay, (*FIREBALL_COLOR, int(150 * fade)), points)
+            view.blit(overlay, (0, 0))
+
     def _update_world(self):
         """Advance the player's attack and every enemy, then drop finished corpses."""
+        self._update_zones()
         if self.attack_held:
             self._handle_mouse_attack()
 
@@ -391,11 +432,19 @@ class GameScene(BaseScene):
 
         for enemy in self.enemies:
             enemy.update(self.player, self.now)
+            self.projectiles.extend(enemy.take_projectiles())
+        self._update_projectiles()
 
         if self.audio is not None and self.player.health < previous_health:
             self.audio.play_sound("player_damage")
         self.enemies = [e for e in self.enemies if not e.removable]
 
+
+    def _update_projectiles(self):
+        """Move every projectile; enemy projectiles can hit the player. Drop finished ones."""
+        for projectile in self.projectiles:
+            projectile.update(self.now, (self.player,))
+        self.projectiles = [p for p in self.projectiles if not p.finished]
 
     # ---------- draw helpers
     def _draw_characters(self, surface, cam):
@@ -403,11 +452,13 @@ class GameScene(BaseScene):
         # camera offset, also negative so that it moves opposite to player
         off = (-cam.ix, -cam.iy)
 
-        # Every character draws its own sprite. Sorting by the feet's bottom y
-        # puts whoever is lower on screen in front.
-        entities = [self.player, *self.enemies]
-        for entity in sorted(entities, key=lambda e: e.movement_hitbox.bottom):
-            entity.draw(surface, off)
+        # Every character and projectile draws its own sprite. Sorting by the y of the
+        # point on the ground below it (feet, or under a flying projectile) puts whoever
+        # is lower on screen in front.
+        drawables = [(e.movement_hitbox.bottom, e) for e in (self.player, *self.enemies)]
+        drawables += [(p.ground_point[1], p) for p in self.projectiles]
+        for _, drawable in sorted(drawables, key=lambda item: item[0]):
+            drawable.draw(surface, off)
 
     def _draw_debug_world(self, view, cam):
         """
@@ -491,6 +542,10 @@ class GameScene(BaseScene):
             rect = weapon.attack_rect(self.player.hurtbox.center, self.player.facing)
             pygame.draw.rect(view, (255, 0, 255), rect.move(*off), width=1)
 
+        # Projectile hitboxes
+        for projectile in self.projectiles:
+            pygame.draw.rect(view, (255, 60, 60), projectile.hitbox.move(*off), width=1)
+
     def _tile_name(self, row, col):
         """
         Return the readable name of a tile at a given grid position,
@@ -502,6 +557,31 @@ class GameScene(BaseScene):
             return Tile(self.grid.tile_at_grid(row, col)).name
         except ValueError:
             return "UNKNOWN"
+
+    def _draw_player_health(self):
+        # Calculate the percentage of remaining health
+        health = self.player.health
+        max_health = self.player.max_health
+        ratio = health / max_health if max_health > 0 else 0
+        ratio = max(0, min(1, ratio))
+
+        # Health bar background
+        pygame.draw.rect(self.screen, (45, 25, 25),
+                         (20, 20, 220, 22))
+
+        # Remaining health
+        pygame.draw.rect(self.screen, (50, 180, 70),
+                         (20, 20, int(220 * ratio), 22))
+
+        # Health bar border
+        pygame.draw.rect(self.screen, (220, 220, 220),
+                         (20, 20, 220, 22), 2)
+
+        # Display current and maximum health
+        label = self.debug_font.render(
+            f"HP: {health}/{max_health}", True, (255, 255, 255)
+        )
+        self.screen.blit(label, (26, 46))
 
     def _draw_debug_hud(self):
         """
@@ -525,6 +605,7 @@ class GameScene(BaseScene):
             f"camera ({cam.x:.0f}, {cam.y:.0f})  zoom {cam.zoom:.2f}",
             f"mouse grid ({mrow:.2f}, {mcol:.2f})  {self._tile_name(mrow, mcol)}",
             f"enemies {len(self.enemies)}",
+            f"projectiles {len(self.projectiles)}",
             "F3: toggle debug",
         ]
         for i, line in enumerate(lines):

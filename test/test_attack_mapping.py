@@ -12,6 +12,7 @@ from src.ux.attack_mapping import (
     MOUSE_DIRECTIONS,
     MouseTarget,
     aim_angle,
+    aoe_tiles,
     direction_from_angle,
 )
 
@@ -117,3 +118,87 @@ def test_from_screen_accounts_for_camera_scroll_and_zoom():
     target = MouseTarget.from_screen((60, 80), camera, FlatGrid())
 
     assert target == MouseTarget(x=40, y=60, row=36, col=24)
+
+
+# ---------- area of effect ----------
+class BoundedGrid:
+    """Just enough of IsoGrid for the AOE bounds filter."""
+
+    def __init__(self, tile_map):
+        self.tile_map = tile_map
+        self.rows = len(tile_map)
+
+
+def test_aoe_always_includes_the_center_tile():
+    assert aoe_tiles((5, 5), 0, 0) == {(5, 5)}
+
+
+def test_aoe_returns_a_set_of_integer_tiles():
+    tiles = aoe_tiles((5, 5), 2, 1)
+
+    assert isinstance(tiles, set)
+    assert all(isinstance(r, int) and isinstance(c, int) for r, c in tiles)
+
+
+def test_aoe_radius_one_spread_one_is_a_three_by_three_block():
+    tiles = aoe_tiles((5, 5), 1, 1)
+
+    assert tiles == {(r, c) for r in (4, 5, 6) for c in (4, 5, 6)}
+
+
+def test_aoe_spread_wider_than_radius_fills_a_square():
+    tiles = aoe_tiles((10, 10), 2, 3)
+
+    assert tiles == {(r, c) for r in range(8, 13) for c in range(8, 13)}
+
+
+def test_aoe_taper_narrows_to_a_point():
+    tiles = aoe_tiles((5, 5), 4, 1)
+
+    expected = {(5, c) for c in range(1, 10)}                   # col-axis arm
+    expected |= {(r, c) for r in (4, 6) for c in (4, 5, 6)}      # first row: full spread
+    expected |= {(r, 5) for r in (1, 2, 3, 7, 8, 9)}             # the tail is a single tile
+    assert tiles == expected
+
+
+@pytest.mark.parametrize("radius,spread", [(1, 1), (3, 1), (4, 2), (3, 3), (2, 5)])
+def test_aoe_is_symmetric_on_both_axes(radius, spread):
+    tiles = aoe_tiles((5, 5), radius, spread)
+
+    assert {(10 - r, c) for r, c in tiles} == tiles   # mirrored over the row axis
+    assert {(r, 10 - c) for r, c in tiles} == tiles   # mirrored over the col axis
+
+
+def test_aoe_line_is_not_implemented_yet():
+    with pytest.raises(NotImplementedError):
+        aoe_tiles((5, 5), 2, 1, line=True)
+
+
+def test_aoe_drops_tiles_outside_the_map():
+    grid = BoundedGrid([[0] * 3 for _ in range(3)])
+
+    assert aoe_tiles((0, 0), 1, 1, grid=grid) == {(0, 0), (0, 1), (1, 0), (1, 1)}
+
+
+def test_aoe_respects_short_rows():
+    grid = BoundedGrid([[0, 0, 0], [0]])
+
+    assert aoe_tiles((0, 1), 1, 1, grid=grid) == {(0, 0), (0, 1), (0, 2), (1, 0)}
+
+
+@pytest.mark.parametrize(
+    "row,col,center",
+    [(4.4, 5.6, (4, 6)), (4.5, 5.49, (5, 5)), (-0.4, 0.4, (0, 0)), (2.0, 3.0, (2, 3))],
+)
+def test_create_aoe_centers_on_the_nearest_tile(row, col, center):
+    target = MouseTarget(x=0, y=0, row=row, col=col)
+
+    assert target.create_aoe(False, 0, 0) == {center}
+
+
+def test_create_aoe_matches_aoe_tiles_and_filters_by_grid():
+    target = MouseTarget(x=0, y=0, row=0.2, col=-0.2)
+    grid = BoundedGrid([[0] * 3 for _ in range(3)])
+
+    assert target.create_aoe(False, 1, 1) == aoe_tiles((0, 0), 1, 1)
+    assert target.create_aoe(False, 1, 1, grid=grid) == {(0, 0), (0, 1), (1, 0), (1, 1)}

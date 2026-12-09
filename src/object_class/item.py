@@ -9,6 +9,7 @@ class Item:
         self.name = name
         self.item_type = item_type
         self.description = description
+        self.weight = 0.0   # we may want to implement this in the future
 
     def __repr__(self):
         return f"Item({self.name!r}, {self.item_type!r})"

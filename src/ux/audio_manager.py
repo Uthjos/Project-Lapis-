@@ -17,7 +17,7 @@ class AudioManager:
         self.muted = False
         self.settings_path = settings_path
         self.audio_directory = (
-            Path(__file__).resolve().parent / "assets" / "audio"
+            Path(__file__).resolve().parent.parent / "assets" / "audio"
         )
         if self.settings_path is not None:
             settings = load_settings(self.settings_path)

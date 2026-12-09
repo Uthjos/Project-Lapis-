@@ -79,6 +79,11 @@ class SpriteEnemy(Enemy):
         for name, (filename, durations, loop) in cls.SHEETS.items():
             frames = load_strip(folder / filename, w, h)
             anims[name] = Animation(frames, durations, loop)
+        return cls._finish_animations(anims)
+
+    @classmethod
+    def _finish_animations(cls, anims):
+        """Hook to adjust one variant's loaded animations (e.g. splice two sheets together)."""
         return anims
 
     @classmethod

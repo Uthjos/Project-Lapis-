@@ -50,7 +50,7 @@ def test_update_state():
 
 def test_equip_item_in_inventory():
     player = Character()
-    item = Item("Rock")
+    item = make_sword()
     player.inventory.add_item(item)
 
     assert player.equip_item(item) is True
@@ -60,7 +60,7 @@ def test_equip_item_in_inventory():
 def test_equip_item_not_in_inventory_fails():
     player = Character()
 
-    assert player.equip_item(Item("Rock")) is False
+    assert player.equip_item(make_sword()) is False
     assert player.equipped_item is None
 
 
