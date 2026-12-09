@@ -39,8 +39,6 @@ class Character(Entity):
         "base_health": 100,
         "base_mana": 100,
         "base_equip_load": 20.0,
-        "base_atk": 30,
-        "base_matk": 30,
         "base_speed": 3
     }
 
@@ -58,19 +56,19 @@ class Character(Entity):
                     frames, [frame_ms] * len(frames), loop
                 )
 
-    def __init__(self, row=0.0, col=0.0, health=100):
-        super().__init__(row, col, health)
-
-        self.stat = EntityStat(
-            level=self.BASE_STATS["base_level"],
-            base_health=self.BASE_STATS["base_health"],
-            base_mana=self.BASE_STATS["base_mana"],
-            base_speed=self.BASE_STATS["base_speed"],
-            base_atk=self.BASE_STATS["base_atk"],
-            base_matk=self.BASE_STATS["base_matk"],
-            base_equip_load=self.BASE_STATS["base_equip_load"],
-            stats=None,
-            available_point=0
+    def __init__(self, row=0.0, col=0.0):
+        super().__init__(
+            row,
+            col,
+            EntityStat(
+                level=self.BASE_STATS["base_level"],
+                base_health=self.BASE_STATS["base_health"],
+                base_mana=self.BASE_STATS["base_mana"],
+                base_speed=self.BASE_STATS["base_speed"],
+                base_equip_load=self.BASE_STATS["base_equip_load"],
+                stats=None,
+                available_point=0
+            )
         )
 
         self.direction = SpriteDirection.S
@@ -150,7 +148,9 @@ class Character(Entity):
                 and target.is_alive()
                 and hitbox.colliderect(target.hurtbox)
             ):
-                target.take_damage(weapon.damage)
+                damage = weapon.damage * self.stat.affect_atk
+                target.take_damage(damage)
+
                 hits.append(target)
         return hits
 

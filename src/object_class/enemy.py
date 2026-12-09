@@ -5,6 +5,7 @@ import pygame
 from pygame import Vector2
 
 from src.object_class.entity import Entity
+from src.object_class.stats import EntityStat
 
 
 class EnemyState(Enum):
@@ -23,7 +24,7 @@ class Enemy(Entity):
         self,
         row,
         col,
-        health=50,
+        base_health=50,
         speed=1.5,
         damage=10,
         aggro_range=250,
@@ -33,7 +34,7 @@ class Enemy(Entity):
         hurt_ms=0,
         death_ms=0,
     ):
-        super().__init__(row, col, health)
+        super().__init__(row, col, EntityStat(base_health=base_health))
         self.speed = speed
         self.damage = damage
         self.aggro_range = aggro_range

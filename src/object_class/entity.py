@@ -14,15 +14,17 @@ def approach(velocity, target, rate, dt):
 
 class Entity:
     """Entity class."""
-    def __init__(self, row=0.0, col=0.0, health=100):
+    def __init__(self, row=0.0, col=0.0, stat=None):
         self.row = row  # position on the grid
         self.col = col  # position on the grid
         self.velocity = Vector2(0, 0) # iso grid position per second
         self.x = 0
         self.y = 0
-        self.health = health
-        self.max_health = health
-        self.stat: EntityStat | None = None
+
+        self.stat = stat if stat is not None else EntityStat()
+        self.health = self.max_health  # start at full health
+        self.mana = self.max_mana
+
         self.hurtbox = Rect(0, 0, 32, 32)  # body: where this entity can be hit
         self.movement_hitbox = Rect(0, 0, 32, 16)  # feet: used for terrain collision
         self.collision_map = None
@@ -107,6 +109,14 @@ class Entity:
 
         if not moved_col:
             self.velocity.y = 0
+
+    @property
+    def max_health(self):
+        """Max HP comes from the stats, so spending points or leveling up raises it."""
+        return round(self.stat.affect_health)
+
+    def max_mana(self):
+        return round(self.stat.affect_mana)
 
     def take_damage(self, damage):
         """apply damage to character"""
