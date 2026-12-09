@@ -15,7 +15,9 @@ class Spider(SpriteEnemy):
     SHEETS: ClassVar[dict[str, tuple[str, list[int], bool]]] = {
         "idle": ("spider-idle-sheet.png", [900, 520, 1060, 520], True),
         "walk": ("spider-walk-sheet.png", [170, 160, 170, 170, 160, 80, 90], True),
-        "attack": ("spider-attack-sheet.png", [90, 70, 60, 50, 80, 80, 80, 90, 90], False),
+        # Frames 0-3 (rearing up) are held a little longer than in the pack (90, 70, 60, 50)
+        # so the bite on frame 4 is telegraphed long enough to dodge.
+        "attack": ("spider-attack-sheet.png", [110, 90, 70, 50, 80, 80, 80, 90, 90], False),
         "hit": ("spider-hit-sheet.png", [80, 50, 60, 70, 80, 70, 70, 60], False),
         "death": ("spider-death-sheet.png", [70, 50, 60, 70, 1000], False),
     }
@@ -31,10 +33,10 @@ class Spider(SpriteEnemy):
     HURTBOX_SIZE = (52, 54)  # wide; tall enough that the health bar clears the body
     STATS: ClassVar[dict] = {
         "health": 22,
-        "speed": 3,
+        "speed": 2.2,
         "damage": 6,
         "aggro_range": 280,
         "attack_range": 44,
-        "windup_ms": 270,  # = start of attack frame 4, the bite
-        "cooldown_ms": 1100,  # attack anim is 690ms; the rest is recovery
+        "windup_ms": 320,  # = start of attack frame 4, the bite
+        "cooldown_ms": 1150,  # attack anim is 740ms; the rest is recovery
     }

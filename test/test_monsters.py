@@ -135,13 +135,120 @@ def test_attack_lands_after_the_windup(monster_assets):
     assert player.damage_taken == Skeleton.STATS["damage"]
 
 
+def _opaque_x_range(surface):
+    rect = surface.get_bounding_rect()
+    return rect.left, rect.right
+
+
 def test_wisp_art_is_flipped_when_facing_right(monster_assets):
     wisp = EclipseWisp(0, 0)
-    surface = pygame.Surface((300, 300), pygame.SRCALPHA)
+    wisp._set_state(EnemyState.WINDUP, 0)
+    wisp.anim.index = 4  # the frame where the bolt sticks out in front of the eye
+    feet_x = wisp.x + 16 + 150  # where the feet land on screen with the offset below
 
-    wisp.facing_right = True
-    wisp.draw(surface, (100, 100))  # must not crash and must use the flipped anchor
-    assert EclipseWisp.SPRITE_FACES_RIGHT is False
+    drawn = {}
+    for facing_right in (False, True):
+        surface = pygame.Surface((300, 300), pygame.SRCALPHA)
+        wisp.facing_right = facing_right
+        wisp.draw(surface, (150, 150))
+        drawn[facing_right] = _opaque_x_range(surface)
+
+    # Facing left (the art's own direction) the bolt reaches far left of the feet;
+    # facing right it must reach just as far to the right instead.
+    left, right = drawn[False]
+    assert feet_x - left > right - feet_x
+    left, right = drawn[True]
+    assert right - feet_x > feet_x - left
+
+
+def test_unknown_variant_lists_the_valid_ones(monster_assets):
+    with pytest.raises(ValueError, match="Moon Silver"):
+        Spider(0, 0, variant="Purple")
+
+
+def test_partly_copied_variant_folder_is_an_error(screen, tmp_path):
+    class TwoSheets(SpriteEnemy):
+        SHEETS: ClassVar[dict] = {
+            "idle": ("idle.png", [100], True),
+            "walk": ("walk.png", [100], True),
+        }
+
+    folder = tmp_path / "Half"
+    folder.mkdir()
+    pygame.image.save(pygame.Surface((80, 80)), str(folder / "idle.png"))
+
+    with pytest.raises(FileNotFoundError, match="walk.png"):
+        TwoSheets.load_assets(tmp_path)
+
+
+def test_load_assets_skips_a_folder_it_already_loaded(monster_assets, monkeypatch):
+    calls = []
+    monkeypatch.setattr(Spider, "_load_sheets", classmethod(lambda cls, f: calls.append(f)))
+    folder = Spider._loaded_from
+
+    Spider.load_assets(folder)
+    assert calls == []
+
+
+def _kill(monster, now=1000):
+    monster._now = now
+    monster.take_damage(monster.health)
+    assert monster.state == EnemyState.DEAD
+
+
+def test_corpse_fades_only_after_the_death_animation_finishes(monster_assets):
+    spider = Spider(0, 0)
+    player = FakePlayer(5000, 5000)
+    _kill(spider)
+    death_ms = spider.anims["death"].total_ms
+
+    # A long frame stall: the animation only advances 100ms per update, so after
+    # death_ms + FADE_MS of real time it has not finished and the corpse must stay.
+    spider.update(player, 1000)
+    spider.update(player, 1000 + death_ms + Spider.FADE_MS)
+    assert not spider.anim.finished
+    assert not spider.removable
+    assert spider._death_fade_alpha() is None
+
+    now = 1000 + death_ms + Spider.FADE_MS
+    while not spider.anim.finished:
+        now += 50
+        spider.update(player, now)
+    fade_start = now
+    assert spider._death_fade_alpha() == 255
+
+    spider.update(player, fade_start + Spider.FADE_MS // 2)
+    assert 0 < spider._death_fade_alpha() < 255
+    assert not spider.removable
+    spider.update(player, fade_start + Spider.FADE_MS)
+    assert spider.removable
+
+
+def test_monster_without_death_sheet_fades_straight_away(screen, tmp_path):
+    class NoDeath(SpriteEnemy):
+        SHEETS: ClassVar[dict] = {"idle": ("idle.png", [100], True)}
+        STATE_ANIMATIONS: ClassVar[dict] = {EnemyState.IDLE: "idle"}
+
+    pygame.image.save(pygame.Surface((80, 80)), str(tmp_path / "idle.png"))
+    NoDeath.load_assets(tmp_path)
+    monster = NoDeath(0, 0)
+    player = FakePlayer(5000, 5000)
+    _kill(monster)
+
+    monster.update(player, 1000)
+    monster.update(player, 1000 + NoDeath.FADE_MS)
+    assert monster.removable
+
+
+@pytest.mark.parametrize("monster", [Skeleton, Spider, Slime, EclipseWisp])
+def test_attack_wind_up_is_long_enough_to_dodge(monster):
+    assert monster.STATS["windup_ms"] >= 250
+
+
+@pytest.mark.parametrize("monster", MONSTERS)
+def test_windup_ends_inside_the_attack_animation(monster):
+    attack = monster.STATE_ANIMATIONS[EnemyState.WINDUP]
+    assert monster.STATS["windup_ms"] < sum(monster.SHEETS[attack][1])
 
 
 def test_slime_still_only_moves_while_airborne(monster_assets):

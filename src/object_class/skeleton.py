@@ -14,7 +14,9 @@ class Skeleton(SpriteEnemy):
     SHEETS: ClassVar[dict[str, tuple[str, list[int], bool]]] = {
         "idle": ("skeleton-idle-sheet.png", [250, 170, 170, 750, 170, 490], True),
         "walk": ("skeleton-walk-sheet.png", [120, 130, 120, 130, 120, 130, 120, 130], True),
-        "attack": ("skeleton-attack-sheet.png", [50, 90, 70, 60, 60, 70], False),
+        # Frames 0-1 (wind-up) are held longer than in the pack (50, 90) so the swing on
+        # frame 2 is telegraphed long enough to dodge.
+        "attack": ("skeleton-attack-sheet.png", [150, 150, 70, 60, 60, 70], False),
         "hurt": ("skeleton-hurt-white-flash-sheet.png", [60, 40, 40, 100, 80, 100], False),
         "death": ("skeleton-death-sheet.png", [60, 120, 80, 80, 1000], False),
     }
@@ -34,6 +36,6 @@ class Skeleton(SpriteEnemy):
         "damage": 10,
         "aggro_range": 240,
         "attack_range": 40,
-        "windup_ms": 140,  # = start of attack frame 2, the bone swing
-        "cooldown_ms": 1000,  # attack anim is 400ms; the rest is recovery
+        "windup_ms": 300,  # = start of attack frame 2, the bone swing
+        "cooldown_ms": 1100,  # attack anim is 560ms; the rest is recovery
     }
