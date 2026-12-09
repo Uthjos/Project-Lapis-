@@ -1,6 +1,7 @@
 from grid_helpers import FlatGrid, place
 
 from src.object_class.entity import Entity
+from src.object_class.stats import EntityStat
 
 
 def test_entity_defaults():
@@ -30,7 +31,7 @@ def test_hitboxes_follow_grid_position_after_moving():
 
 
 def test_take_damage_and_floor_at_zero():
-    e = Entity(health=50)
+    e = Entity(stat=EntityStat(base_health=50))
 
     e.take_damage(20)
     assert e.health == 30
@@ -41,7 +42,7 @@ def test_take_damage_and_floor_at_zero():
 
 
 def test_max_health_unchanged_by_damage():
-    e = Entity(health=40)
+    e = Entity(stat=EntityStat(base_health=40))
     e.take_damage(10)
 
     assert e.max_health == 40

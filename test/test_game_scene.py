@@ -28,6 +28,7 @@ from src.object_class.character import Character
 from src.object_class.enemy import Enemy
 from src.object_class.entity import Entity
 from src.object_class.slime import Slime
+from src.object_class.stats import EntityStat
 from src.object_class.weapon import Weapon
 from src.scene_base import BaseScene
 from src.scenes import Scene
@@ -121,7 +122,7 @@ def test_generate_enemies_spawns_one_slime_per_spawn_tile(slime_assets):
 
 def test_draw_health_bar_shows_remaining_health():
     surface = pygame.Surface((200, 200))
-    entity = place(Entity(health=30), 50, 50)
+    entity = place(Entity(stat=EntityStat(base_health=30)), 50, 50)
     entity.take_damage(15)  # half health # half health
 
     draw_health_bar(surface, entity, make_camera())
