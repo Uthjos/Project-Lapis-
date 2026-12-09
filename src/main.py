@@ -10,6 +10,7 @@ from src.game_scene import main_game
 from src.main_menu_scene import main_menu
 from src.scenes import Scene
 from src.settings import SCREEN_HEIGHT, SCREEN_WIDTH
+from src.settings_config import load_settings
 
 SCENES = {
     Scene.MENU: main_menu,
@@ -19,7 +20,17 @@ SCENES = {
 
 def main():
     pygame.init()
-    screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+
+    graphics = load_settings()["graphics"]
+
+    resolution = (graphics["width"], graphics["height"])
+    flags = pygame.FULLSCREEN if graphics["fullscreen"] else 0
+
+    try:
+        screen = pygame.display.set_mode(resolution, flags)
+    except pygame.error:
+        screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+
     pygame.display.set_caption("Project Lapis")
 
     scene = Scene.MENU

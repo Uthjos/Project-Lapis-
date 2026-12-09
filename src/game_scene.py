@@ -14,7 +14,7 @@ from src.object_class.starting_items import give_starting_items
 from src.pause_menu import PauseAction, PauseMenu
 from src.scene_base import BaseScene
 from src.scenes import Scene
-from src.settings_config import SETTINGS_PATH
+from src.settings_config import SETTINGS_PATH, load_settings
 from src.ui.inventory_ui import InventoryUI
 from src.ux.attack_mapping import MouseTarget
 from src.ux.audio_manager import AudioManager
@@ -608,4 +608,9 @@ def main_game(screen):
     audio.load_sound("inventory_close", "inventory_close.ogg")
     audio.load_sound("menu_select", "menu_select.ogg")
 
-    return GameScene(screen, audio=audio).run()
+
+    game = GameScene(screen, audio=audio)
+    game.FPS = load_settings()["graphics"]["fps_limit"]
+    game.pause_menu.enable_graphics(SETTINGS_PATH)
+
+    return game.run()
