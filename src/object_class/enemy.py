@@ -46,6 +46,7 @@ class Enemy(Entity):
         self.state = EnemyState.IDLE
         self.state_start = 0
         self._now = 0  # last time passed to update(), so damage can stamp state changes
+        self.projectiles = []  # fired this frame, waiting for the scene to take them
 
     @property
     def removable(self):
@@ -94,19 +95,14 @@ class Enemy(Entity):
         elif self.state == EnemyState.CHASE:
             if dist > self.aggro_range * 1.5:  # lose interest (leash)
                 self._set_state(EnemyState.IDLE, now)
-            elif dist <= self.attack_range:
+            elif dist <= self.attack_range and self._can_attack(player):
                 self._set_state(EnemyState.WINDUP, now)
             else:
                 self._step_toward(player)
 
         elif self.state == EnemyState.WINDUP:
             if now - self.state_start >= self.windup_ms:
-                # Re-check range at the moment of impact so the player can dodge.
-                if (
-                    player.is_alive()
-                    and self._distance_to(player) <= self.attack_range * 1.25
-                ):
-                    player.take_damage(self.damage)
+                self._perform_attack(player)
                 self._set_state(EnemyState.COOLDOWN, now)
 
         elif self.state == EnemyState.HURT:
@@ -122,6 +118,21 @@ class Enemy(Entity):
         if self.state != EnemyState.CHASE:
             self.velocity.update(0, 0)  # only chasing enemies move
         self.apply_velocity(dt)
+
+    def _can_attack(self, player):
+        """Whether an attack may start now (in range). Ranged enemies check their aim."""
+        return True
+
+    def _perform_attack(self, player):
+        """The moment the wind-up ends. Melee by default; ranged enemies fire a projectile."""
+        # Re-check range at the moment of impact so the player can dodge.
+        if player.is_alive() and self._distance_to(player) <= self.attack_range * 1.25:
+            player.take_damage(self.damage)
+
+    def take_projectiles(self):
+        """Hand over the projectiles fired since the last call (the scene owns them after)."""
+        fired, self.projectiles = self.projectiles, []
+        return fired
 
     def _set_state(self, state, now):
         self.state = state
