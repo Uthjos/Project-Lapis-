@@ -1,0 +1,113 @@
+@startuml
+title Project Lapis - Combat Sequence (one game frame)
+autonumber
+skinparam sequenceMessageAlign center
+
+actor Player
+participant "GameScene" as Scene
+participant "MouseTarget" as Mouse
+participant "Character\n(player)" as Hero
+participant "EntityStat" as Stat
+participant "Weapon" as Weapon
+participant "SpriteEnemy\n(e.g. EclipseWisp)" as Enemy
+participant "Projectile\n(FireBall / CrimsonBolt)" as Proj
+participant "AreaZone" as Zone
+participant "AudioManager" as Audio
+
+== Input (handle_event) ==
+
+alt Space pressed
+  Player -> Scene : KEYDOWN K_SPACE
+  Scene -> Hero : start_dash(now)
+  Hero --> Scene : True (unless attacking or on cooldown)
+else 1 pressed (off cooldown)
+  Player -> Scene : KEYDOWN K_1
+  Scene -> Mouse : from_screen(mouse_pos, camera, grid)
+  Mouse --> Scene : world x, y
+  Scene -> Proj ** : FireBall(player.hurtbox.center, (x, y), grid, owner=player)
+  Scene -> Scene : projectiles.append(fireball)
+else Left mouse button
+  Player -> Scene : MOUSEBUTTONDOWN
+  Scene -> Scene : attack_held = True
+end
+
+== Movement (update -> _handle_movement) ==
+
+alt player.attacking
+  Scene -> Scene : stay rooted (no move)
+else player.dashing(now)
+  Scene -> Hero : move(dash_dir x DASH_DISTANCE / DASH_MS x dt)
+else WASD held
+  Scene -> Stat : affect_speed
+  Stat --> Scene : tiles per second
+  opt Shift held
+    Scene -> Scene : speed x SPRINT_MULTIPLIER
+  end
+  Scene -> Hero : move(drow x speed x dt, dcol x speed x dt)
+end
+
+== World (update -> _update_world) ==
+
+Scene -> Zone : update(now, [player, enemies])
+Zone -> Enemy : take_damage(damage) for each entity on a burning tile
+
+opt attack_held
+  Scene -> Mouse : from_screen(...).aim(player.row, player.col)
+  Mouse --> Scene : facing
+  Scene -> Hero : attack(enemies, now, facing)
+  Hero -> Weapon : use(now)
+  alt off cooldown
+    Hero -> Weapon : attack_rect(hurtbox.center, facing)
+    Weapon --> Hero : hitbox
+    Hero -> Stat : affect_atk
+    Hero -> Enemy : take_damage(weapon.damage x affect_atk) if hitbox overlaps
+    Enemy -> Enemy : HURT stagger or DEAD
+    Hero --> Scene : hits
+    Scene -> Audio : play_sound("sword_attack" / "enemy_hit" / "enemy_death")
+  else on cooldown
+    Hero --> Scene : []
+  end
+end
+
+loop each enemy
+  Scene -> Enemy : update(player, now)
+  alt WINDUP finished (ranged enemy)
+    Enemy -> Proj ** : CrimsonBolt(muzzle, aim, damage, owner=enemy)
+  else WINDUP finished (melee enemy)
+    Enemy -> Hero : take_damage(damage) if still in range
+  end
+  Scene -> Enemy : take_projectiles()
+  Enemy --> Scene : new bolts
+end
+
+== Projectiles (_update_projectiles) ==
+
+loop each projectile
+  alt owner is player
+    Scene -> Proj : update(now, enemies)
+  else enemy projectile
+    Scene -> Proj : update(now, [player])
+  end
+  alt hits a target
+    Proj -> Enemy : take_damage(damage)\n(or player.take_damage for a CrimsonBolt)
+  else reaches max range / clicked point / rock
+    Proj -> Proj : _stop()
+  end
+  opt FireBall with burst_point
+    Scene -> Scene : aoe_tiles(landing tile, FIREBALL_RADIUS, FIREBALL_SPREAD)
+    Scene -> Zone ** : AreaZone(tiles, now)
+  end
+end
+Scene -> Scene : drop finished projectiles
+
+opt player.health dropped this frame
+  Scene -> Audio : play_sound("player_damage")
+end
+Scene -> Scene : drop removable (dead, faded) enemies
+
+== Draw ==
+
+Scene -> Scene : draw zones, characters and projectiles\n(sorted by ground y), health bars, slash
+Scene --> Player : frame on screen
+
+@enduml

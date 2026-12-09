@@ -1,0 +1,570 @@
+@startuml
+title Project Lapis - Class Diagram 3 (stats, monsters, projectiles, AOE)
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam linetype ortho
+hide empty members
+set separator none
+
+' =====================================================
+' object_class : entities and stats
+' =====================================================
+package "src.object_class (entities)" {
+
+  class EntityStat {
+    +level : int
+    +base_health : int
+    +base_speed : float
+    +base_mana : int
+    +base_equip_load : float
+    +current_load : float
+    +stats : dict
+    +available_point : int
+    +affect_health : float
+    +affect_speed : float
+    +affect_mana : float
+    +affect_equip_load : float
+    +affect_atk : float
+    +affect_matk : float
+    --
+    +level_up()
+    +apply_point(stat_to_upgrade) : bool
+    +apply_stat_multiplier()
+    +apply_load(equipment)
+    +to_dict() : dict
+    {static} +from_dict(data) : EntityStat
+  }
+
+  class Entity {
+    +row : float
+    +col : float
+    +x : float
+    +y : float
+    +velocity : Vector2
+    +stat : EntityStat
+    +health : int
+    +mana : int
+    +hurtbox : Rect
+    +movement_hitbox : Rect
+    +collision_map : IsoGrid
+    --
+    +max_health : int {readOnly}
+    +max_mana() : int
+    +set_collision_map(grid)
+    +move_grid(drow, dcol) : tuple
+    +apply_velocity(dt)
+    +take_damage(damage)
+    +is_alive() : bool
+    #_sync_hitboxes()
+    #_can_stand(drow, dcol) : bool
+  }
+
+  class Character {
+    {static} BASE_STATS : dict
+    {static} SPRINT_MULTIPLIER : float
+    {static} DASH_DISTANCE : float
+    {static} DASH_MS : int
+    {static} DASH_COOLDOWN_MS : int
+    {static} animations : dict
+    +direction : SpriteDirection
+    +action : Action
+    +inventory : Inventory
+    +equipped_item : Item
+    +facing : tuple
+    +last_attack_time : float
+    +dash_start : float
+    +dash_dir : tuple
+    +anim : AnimationPlayer
+    --
+    {static} +load_assets(sprite_dir)
+    +move(drow, dcol) : bool
+    +start_dash(now) : bool
+    +dashing(now) : bool
+    +equip_item(item) : bool
+    +unequip_item()
+    +use_potion(item) : bool
+    +attack(targets, now, facing) : list
+    +attacking : bool {readOnly}
+    +update(moving, dt)
+    +draw(surface, offset)
+  }
+
+  enum EnemyState {
+    IDLE
+    CHASE
+    WINDUP
+    COOLDOWN
+    HURT
+    DEAD
+  }
+
+  class Enemy {
+    +speed : float
+    +damage : int
+    +aggro_range : int
+    +attack_range : int
+    +windup_ms : int
+    +cooldown_ms : int
+    +hurt_ms : int
+    +death_ms : int
+    +state : EnemyState
+    +state_start : int
+    +projectiles : list
+    --
+    +removable : bool {readOnly}
+    +update(player, now)
+    +take_damage(damage)
+    +take_projectiles() : list
+    +draw(surface, offset)
+    #_can_attack(player) : bool
+    #_perform_attack(player)
+    #_set_state(state, now)
+    #_distance_to(other) : float
+    #_step_toward(target)
+  }
+
+  abstract class SpriteEnemy {
+    {static} FRAME_SIZE
+    {static} ANCHOR : tuple
+    {static} SHEETS : dict
+    {static} STATE_ANIMATIONS : dict
+    {static} HURTBOX_SIZE : tuple
+    {static} STATS : dict
+    {static} FADE_MS : int
+    {static} variants : dict
+    +variant : str
+    +anims : dict
+    +anim : AnimationPlayer
+    +facing_right : bool
+    --
+    {static} +load_assets(sprite_dir, reload)
+    {static} +variant_names() : list
+    +update(player, now)
+    +removable : bool {readOnly}
+    +draw(surface, offset)
+    #_set_state(state, now)
+  }
+
+  class Slime {
+    {static} HOP_AIR_FRAMES : tuple
+    {static} STATS = base_health 30
+    --
+    #_step_toward(target)
+  }
+
+  class Skeleton {
+    {static} STATS = base_health 45
+  }
+
+  class Spider {
+    {static} STATS = base_health 22
+  }
+
+  class EclipseWisp {
+    {static} STATS = base_health 20
+    {static} BOLT_SHEET : str
+    {static} BOLT_MUZZLE : tuple
+    --
+    {static} +load_assets(sprite_dir, reload)
+    +muzzle_position(facing_right) : tuple
+    #_can_attack(player) : bool
+    #_perform_attack(player)
+  }
+
+  class SpawnEntry <<dataclass, frozen>> {
+    +monster : type[SpriteEnemy]
+    +folder : str
+    +weight : float
+  }
+
+  class "monster_spawner" as MonsterSpawner <<module>> {
+    {static} SPAWN_TABLE : tuple
+    --
+    +load_monster_assets(sprite_dir, table)
+    +pick_monster(rng, table) : SpawnEntry
+    +spawn_monsters(grid, spawn_tiles, rng, table) : list
+  }
+}
+
+' =====================================================
+' object_class : projectiles
+' =====================================================
+package "src.object_class (projectiles)" {
+
+  enum ProjectileState {
+    LAUNCH
+    FLYING
+    IMPACT
+    DONE
+  }
+
+  class Projectile {
+    {static} SPEED : float
+    {static} MAX_RANGE : float
+    {static} HITBOX_SIZE : tuple
+    {static} LAUNCH_MS : int
+    {static} IMPACT_MS : int
+    {static} HEIGHT : float
+    +pos : Vector2
+    +direction : Vector2
+    +damage : int
+    +grid : IsoGrid
+    +owner : Entity
+    +travelled : float
+    +hit_target : Entity
+    +state : ProjectileState
+    +hitbox : Rect
+    --
+    +finished : bool {readOnly}
+    +ground_point : tuple {readOnly}
+    +update(now, targets)
+    +draw(surface, offset)
+    #_fly(dt_ms, targets)
+    #_target_hit(targets) : Entity
+    #_on_hit(target)
+    #_stop()
+  }
+
+  class CrimsonBolt {
+    {static} SPEED = 260
+    {static} MAX_RANGE = 340
+    {static} frames : list
+    --
+    {static} +load_assets(sheet_path)
+    +draw(surface, offset)
+  }
+
+  class FireBall {
+    {static} SPEED = 200
+    {static} MAX_RANGE_TILES = 12
+    {static} HIT_DAMAGE : int
+    +burst_point : tuple
+    --
+    #_stop()
+  }
+
+  class "projectile (functions)" as ProjectileFuncs <<module>> {
+    +clear_line(grid, start, end, start_height, end_height) : bool
+  }
+}
+
+' =====================================================
+' object_class : items
+' =====================================================
+package "src.object_class (items)" {
+
+  class Item {
+    +name : str
+    +item_type : str
+    +description : str
+    +weight : float
+  }
+
+  class Weapon {
+    +damage : int
+    +attack_speed : float
+    +attack_range : int
+    +cooldown_ms : float
+    --
+    +ready(now) : bool
+    +use(now) : bool
+    +attack_rect(origin, facing) : Rect
+  }
+
+  class Inventory {
+    +capacity : int
+    +items : list
+    --
+    +add_item(item) : bool
+    +remove_item(item) : bool
+    +get_items() : list
+    +has_item(item) : bool
+  }
+
+  class WeaponFactory {
+    +weapons : dict
+    --
+    +create_weapon(weapon_id) : Weapon
+  }
+
+  class PotionFactory {
+    +potions : dict
+    --
+    +create_potion(potion_id) : Item
+  }
+
+  class "starting_items" as StartingItems <<module>> {
+    +give_starting_items(player)
+  }
+}
+
+' =====================================================
+' ux : aiming, AOE, audio
+' =====================================================
+package "src.ux" {
+
+  class MouseTarget <<dataclass>> {
+    +x : float
+    +y : float
+    +row : float
+    +col : float
+    --
+    {static} +from_screen(screen_pos, camera, grid) : MouseTarget
+    +aim(row, col) : tuple
+    +create_aoe(line, tile_from_center, spread) : set
+  }
+
+  class "attack_mapping (functions)" as AttackMappingFuncs <<module>> {
+    +aim_angle(drow, dcol) : float
+    +direction_from_angle(angle) : SpriteDirection
+    +aoe_tiles(center, radius, spread, line, grid) : set
+  }
+
+  class AreaZone <<dataclass>> {
+    +tiles : set
+    +start : int
+    +duration_ms : int = 2000
+    +tick_ms : int = 500
+    +damage : int = 5
+    --
+    +expired(now) : bool
+    +update(now, entities)
+  }
+
+  class AudioManager {
+    +master_volume : float
+    +muted : bool
+    +sounds : dict
+    +settings_path : Path
+    --
+    +load_sound(name, filename)
+    +play_sound(name)
+    +set_volume(volume)
+    +set_muted(muted)
+  }
+}
+
+' =====================================================
+' world : grid and camera
+' =====================================================
+package "src.iso_math / src.camera" {
+
+  class IsoGrid {
+    +tile_map : list
+    +tileset : TileSet
+    +rows : int
+    +cols : int
+    +step_x : int
+    +step_y : int
+    --
+    +grid_to_world(row, col) : tuple
+    +world_to_grid(px, py) : tuple
+    +tile_diamond(row, col) : list
+    +tile_at_grid(row, col) : Tile
+    +is_walkable_grid(row, col) : bool
+    +blocks_projectiles(px, py) : bool
+    +render(background_color) : Surface
+  }
+
+  class TileSet {
+    +types : dict
+    +textures : dict
+    +tile_size : tuple
+    --
+    +load(loader, scale, base_id)
+    +is_walkable(tile_id) : bool
+    +is_sight_blocking(tile_id) : bool
+  }
+
+  class Camera {
+    +x : float
+    +y : float
+    +zoom : float
+    --
+    +follow(target_rect)
+    +change_zoom(factor)
+    +view_size() : tuple
+    +to_screen(wx, wy) : tuple
+    +to_world(sx, sy) : tuple
+  }
+}
+
+' =====================================================
+' ui
+' =====================================================
+package "src.ui" {
+
+  class InventoryUI {
+    +inventory : Inventory
+    +character : Character
+    +selected_index : int
+    +message : str
+    --
+    +handle_event(event, screen_size) : bool
+    +equip_selected() : bool
+    +draw(surface)
+  }
+
+  enum PauseAction {
+    CONTINUE
+    QUIT
+  }
+
+  class PauseMenu {
+    +audio : AudioManager
+    +graphics : dict
+    +selected_index : int
+    --
+    +enable_graphics(path)
+    +reset()
+    +handle_event(event, screen_size) : PauseAction
+    +draw(surface)
+  }
+}
+
+' =====================================================
+' scenes
+' =====================================================
+package "src (scenes)" {
+
+  enum Scene <<IntEnum>> {
+    QUIT = -1
+    MENU = 0
+    GAME = 1
+  }
+
+  abstract class BaseScene {
+    {static} FPS : int = 60
+    +screen : Surface
+    +clock : Clock
+    --
+    {abstract} +handle_event(event) : Scene
+    {abstract} +update(dt) : Scene
+    {abstract} +draw()
+    +begin_frame(dt)
+    +run() : Scene
+  }
+
+  class MainMenuScene {
+    --
+    +handle_event(event) : Scene
+    +update(dt)
+    +draw()
+  }
+
+  class GameScene {
+    +stage : StageMap
+    +grid : IsoGrid
+    +camera : Camera
+    +player : Character
+    +enemies : list
+    +projectiles : list
+    +zones : list
+    +audio : AudioManager
+    +inventory_ui : InventoryUI
+    +pause_menu : PauseMenu
+    +attack_held : bool
+    +last_fireball : int
+    +now : int
+    --
+    +frozen : bool {readOnly}
+    +handle_event(event) : Scene
+    +update(dt)
+    +draw()
+    -_handle_movement(dt) : bool
+    -_handle_mouse_attack()
+    -_cast_fireball()
+    -_update_world()
+    -_update_projectiles()
+    -_update_zones()
+    -_draw_zones(view, cam)
+  }
+}
+
+' =====================================================
+' RELATIONSHIPS
+' =====================================================
+
+' --- inheritance
+Entity <|-- Character
+Entity <|-- Enemy
+Enemy <|-- SpriteEnemy
+SpriteEnemy <|-- Slime
+SpriteEnemy <|-- Skeleton
+SpriteEnemy <|-- Spider
+SpriteEnemy <|-- EclipseWisp
+Projectile <|-- CrimsonBolt
+Projectile <|-- FireBall
+Item <|-- Weapon
+BaseScene <|-- MainMenuScene
+BaseScene <|-- GameScene
+
+' --- stats
+Entity *-- EntityStat : stat
+Character ..> EntityStat : BASE_STATS
+Enemy ..> EntityStat : base_health
+
+' --- entities
+Character *-- Inventory : owns
+Inventory o-- "0..*" Item : holds
+Character o-- "0..1" Weapon : equipped_item
+Enemy --> EnemyState : state
+Entity --> "0..1" IsoGrid : collision_map
+
+' --- combat
+Character ..> Weapon : attack() uses attack_rect
+Character ..> Enemy : damages (weapon.damage x affect_atk)
+Enemy ..> Character : damages (melee)
+EclipseWisp ..> CrimsonBolt : fires
+EclipseWisp ..> ProjectileFuncs : clear_line()
+Projectile --> ProjectileState : state
+Projectile --> "0..1" Entity : owner
+Projectile ..> IsoGrid : blocks_projectiles()
+AreaZone ..> Entity : take_damage()
+
+' --- spawning
+MonsterSpawner *-- "1..*" SpawnEntry : SPAWN_TABLE
+SpawnEntry ..> SpriteEnemy : monster
+MonsterSpawner ..> SpriteEnemy : creates
+
+' --- items
+WeaponFactory ..> Weapon : creates
+PotionFactory ..> Item : creates
+StartingItems ..> WeaponFactory
+StartingItems ..> PotionFactory
+StartingItems ..> Character : fills inventory
+
+' --- aiming / AOE
+MouseTarget ..> Camera : to_world()
+MouseTarget ..> IsoGrid : world_to_grid()
+MouseTarget ..> AttackMappingFuncs : uses
+AttackMappingFuncs ..> IsoGrid : bounds
+
+' --- world
+IsoGrid o-- TileSet
+
+' --- UI
+InventoryUI o-- Inventory
+InventoryUI o-- Character
+PauseMenu o-- "0..1" AudioManager
+PauseMenu ..> PauseAction : returns
+
+' --- game scene
+GameScene *-- IsoGrid : grid
+GameScene *-- Camera : camera
+GameScene *-- Character : player
+GameScene *-- "0..*" SpriteEnemy : enemies
+GameScene *-- "0..*" Projectile : projectiles
+GameScene *-- "0..*" AreaZone : zones
+GameScene *-- InventoryUI
+GameScene *-- PauseMenu
+GameScene o-- "0..1" AudioManager : audio
+GameScene ..> MouseTarget : aim / cast
+GameScene ..> FireBall : _cast_fireball()
+GameScene ..> AttackMappingFuncs : aoe_tiles()
+GameScene ..> MonsterSpawner : spawn_monsters()
+GameScene ..> StartingItems : give_starting_items()
+GameScene ..> Scene : returns QUIT
+MainMenuScene ..> Scene : returns GAME
+
+@enduml
